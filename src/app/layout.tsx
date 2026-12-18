@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Bricolage_Grotesque, Inter } from "next/font/google";
+import { PwaRegister } from "@/components/pwa/pwa-support";
 import "./globals.css";
 
 const bricolage = Bricolage_Grotesque({
@@ -21,6 +22,11 @@ export const metadata: Metadata = {
   },
   description: "A quiet place to count the hours.",
   applicationName: "Study Log",
+  appleWebApp: {
+    capable: true,
+    title: "Study Log",
+    statusBarStyle: "black-translucent",
+  },
   robots: {
     index: false,
     follow: false,
@@ -30,6 +36,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   themeColor: "#0F1626",
   colorScheme: "dark light",
+  viewportFit: "cover",
 };
 
 const themeScript = `(function(){try{var t=localStorage.getItem("studylog-theme");if(t==="light"){document.documentElement.classList.add("light")}}catch(e){}})();`;
@@ -44,7 +51,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body className="min-h-dvh bg-bg text-ink">{children}</body>
+      <body className="min-h-dvh bg-bg text-ink">
+        <PwaRegister />
+        {children}
+      </body>
     </html>
   );
 }

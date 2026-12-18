@@ -11,6 +11,7 @@ import {
   Target,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { InstallAppSection } from "@/components/pwa/pwa-support";
 import { apiRequest } from "@/lib/client-api";
 import { cn } from "@/lib/cn";
 import {
@@ -868,6 +869,8 @@ export function SettingsClient() {
             )}
           </div>
         </section>
+
+        <InstallAppSection />
 
         <section className="mt-10 border-t border-line pt-6" aria-labelledby="account-heading">
           <div className="flex items-baseline justify-between gap-4">
