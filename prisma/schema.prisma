@@ -6,8 +6,9 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 enum SessionStatus {
@@ -71,7 +72,7 @@ model SessionSegment {
 
 model Settings {
   id               Int      @id @default(1)
-  dailyGoalMinutes Int      @default(180)
+  dailyGoalMinutes Int      @default(300)
   updatedAt        DateTime @updatedAt
 }
 
@@ -88,6 +89,7 @@ model DailyReport {
   suggestion         String
   subjectBreakdown   Json
   needsReview        Boolean      @default(false)
+  reviewNote         String?
   attemptCount       Int          @default(0)
   lastAttemptAt      DateTime?
   sentAt             DateTime?
