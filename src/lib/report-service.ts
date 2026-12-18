@@ -254,7 +254,7 @@ async function deliverClaimedReport(row: DailyReport): Promise<ReportRunOutcome>
           contentType: "application/pdf",
         },
       ],
-      idempotencyKey: idempotencyKeyForReport(row.reportDate),
+      idempotencyKey: idempotencyKeyForReport(row.reportDate, row.attemptCount),
     });
 
     const marked = await prisma.dailyReport.updateMany({

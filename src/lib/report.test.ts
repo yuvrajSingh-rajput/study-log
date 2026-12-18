@@ -75,6 +75,8 @@ describe("idempotencyKeyForReport", () => {
     expect(idempotencyKeyForReport("2026-12-19")).not.toBe(
       idempotencyKeyForReport("2026-12-18"),
     );
+    expect(idempotencyKeyForReport("2026-12-18", 1)).toBe("study-log-report-2026-12-18-attempt-1");
+    expect(idempotencyKeyForReport("2026-12-18", 2)).toBe("study-log-report-2026-12-18-attempt-2");
   });
 });
 

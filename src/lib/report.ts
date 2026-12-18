@@ -77,9 +77,14 @@ export function resolveReportDate(nowMs: number): string {
   return istHour < REPORT_CATCHUP_HOUR_IST ? shiftDayKey(dayKey, -1) : dayKey;
 }
 
-/** Resend's idempotency key, stable for a given report date. */
-export function idempotencyKeyForReport(reportDate: string): string {
-  return `${REPORT_IDEMPOTENCY_PREFIX}${reportDate}`;
+/**
+ * Resend's idempotency key. Scoping by `attemptCount` prevents 409 body-mismatch
+ * lockouts across retries (Resend retains keys for 24 hours).
+ */
+export function idempotencyKeyForReport(reportDate: string, attemptCount?: number): string {
+  return attemptCount === undefined
+    ? `${REPORT_IDEMPOTENCY_PREFIX}${reportDate}`
+    : `${REPORT_IDEMPOTENCY_PREFIX}${reportDate}-attempt-${attemptCount}`;
 }
 
 /**

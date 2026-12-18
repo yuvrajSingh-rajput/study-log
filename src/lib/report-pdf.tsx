@@ -398,6 +398,7 @@ export function ReportPdfDocument({
     <Document
       title={`Study Log · ${formatDayKeyLong(report.reportDate)}`}
       author="Study Log"
+      creationDate={new Date(report.createdAt)}
     >
       <Page size="A4" style={s.page} wrap={false}>
         <View style={s.headerBanner}>
