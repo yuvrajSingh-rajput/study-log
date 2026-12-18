@@ -76,7 +76,7 @@ export type ReportRunOutcome = {
   status: "SENT" | "FAILED" | "SKIPPED";
   reportDate: string;
   reportId: string | null;
-  reason?: "already_sent" | "in_progress";
+  reason?: "already_sent" | "in_progress" | "nothing_logged" | "outside_hours";
   error?: string | null;
   resendId?: string | null;
 };

@@ -9,6 +9,8 @@ export const FORGOTTEN_SESSION_MINUTES = 180;
 export const SNOOZE_MS = 30 * 60 * 1000;
 export const REPORT_HOUR_IST = 21;
 export const REPORT_MINUTE_IST = 30;
+export const HOURLY_START_HOUR_IST = 8;
+export const HOURLY_END_HOUR_IST = 22;
 /** A report left in SENDING longer than this may be claimed for another attempt. */
 export const REPORT_STALE_MS = 10 * 60 * 1000;
 /**

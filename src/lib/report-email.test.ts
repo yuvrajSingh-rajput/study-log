@@ -205,4 +205,26 @@ describe("buildReportEmail", () => {
     expect(email.text).toContain("Streak: 1 day");
     clean(email.html);
   });
+
+  it("formats hourly check-ins with live dashboard link and hourly attachment filename", () => {
+    const hourly = buildReportEmail({
+      ...BASE,
+      totalMinutes: 120,
+      goalMet: false,
+      hourlyLabel: "02:00 PM IST",
+      attachmentFilename: "study-log-hourly-2026-12-18-14.pdf",
+    });
+
+    expect(hourly.subject).toBe("Study Log · Fri 18 Dec (02:00 PM IST) — 2h 00m logged today");
+    expect(hourly.html).toContain("Hourly check-in · 02:00 PM IST");
+    expect(hourly.html).toContain("So far today · Friday 18 December · 02:00 PM IST");
+    expect(hourly.html).toContain("study-log-hourly-2026-12-18-14.pdf");
+    expect(hourly.html).toContain('href="https://study.example/dashboard"');
+    expect(hourly.html).toContain("Open live dashboard");
+    expect(hourly.text).toContain("STUDY LOG · HOURLY CHECK-IN (02:00 PM IST)");
+    expect(hourly.text).toContain("Attached: study-log-hourly-2026-12-18-14.pdf");
+    expect(hourly.text).toContain("Open dashboard: https://study.example/dashboard");
+    clean(hourly.html);
+    clean(hourly.text);
+  });
 });

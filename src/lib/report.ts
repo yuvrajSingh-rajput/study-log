@@ -1,4 +1,11 @@
-import { IST_OFFSET_MS, REPORT_CATCHUP_HOUR_IST, REPORT_STALE_MS, type SubjectKindValue } from "@/lib/constants";
+import {
+  HOURLY_END_HOUR_IST,
+  HOURLY_START_HOUR_IST,
+  IST_OFFSET_MS,
+  REPORT_CATCHUP_HOUR_IST,
+  REPORT_STALE_MS,
+  type SubjectKindValue,
+} from "@/lib/constants";
 import {
   buildCoachPromptPayload,
   computeStudyFocusMetrics,
@@ -29,6 +36,7 @@ export const REPORT_REVIEW_NOTE =
   "This day includes time from a timer that is still waiting for review. Unconfirmed time counts for at most 3 hours; open the timer to keep or trim it and settle the log.";
 
 export const REPORT_IDEMPOTENCY_PREFIX = "study-log-report-";
+export const HOURLY_IDEMPOTENCY_PREFIX = "study-log-hourly-";
 
 export type ReportSubjectInput = {
   id: string;
@@ -85,6 +93,19 @@ export function idempotencyKeyForReport(reportDate: string, attemptCount?: numbe
   return attemptCount === undefined
     ? `${REPORT_IDEMPOTENCY_PREFIX}${reportDate}`
     : `${REPORT_IDEMPOTENCY_PREFIX}${reportDate}-attempt-${attemptCount}`;
+}
+
+export function istHourOf(nowMs: number): number {
+  return new Date(nowMs + IST_OFFSET_MS).getUTCHours();
+}
+
+export function isWithinHourlyWindow(nowMs: number): boolean {
+  const hour = istHourOf(nowMs);
+  return hour >= HOURLY_START_HOUR_IST && hour <= HOURLY_END_HOUR_IST;
+}
+
+export function idempotencyKeyForHourlyCheckIn(reportDate: string, istHour: number): string {
+  return `${HOURLY_IDEMPOTENCY_PREFIX}${reportDate}-${String(istHour).padStart(2, "0")}`;
 }
 
 /**

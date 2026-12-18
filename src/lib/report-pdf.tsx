@@ -577,8 +577,13 @@ export function ReportPdfDocument({
               </>
             ) : (
               <>
-                <Text style={s.coachHeadline}>Not available for this date</Text>
-                {report.aiStatus === "FALLBACK" && report.suggestion ? (
+                <Text style={s.coachHeadline}>
+                  {report.aiStatus === "SKIPPED"
+                    ? "Daily AI Coach notes run at 9:30 PM IST"
+                    : "Not available for this date"}
+                </Text>
+                {(report.aiStatus === "FALLBACK" || report.aiStatus === "SKIPPED") &&
+                report.suggestion ? (
                   <Text style={s.coachPara}>{report.suggestion}</Text>
                 ) : null}
               </>

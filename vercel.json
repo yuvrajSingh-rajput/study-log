@@ -1,8 +1,16 @@
 {
-  "crons": [
-    {
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "daily-report": {
+      "schedule": "0 16 * * *",
       "path": "/api/cron/report",
-      "schedule": "0 16 * * *"
+      "requestMethod": "GET"
+    },
+    "hourly-checkin": {
+      "schedule": "0 8-22 * * *",
+      "timezone": "Asia/Kolkata",
+      "path": "/api/cron/hourly",
+      "requestMethod": "GET"
     }
-  ]
+  }
 }

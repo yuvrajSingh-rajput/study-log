@@ -11,10 +11,15 @@ import { readEmailConfig, sendEmail } from "@/lib/email";
 import { ApiError } from "@/lib/errors";
 import {
   buildReportSnapshot,
+  idempotencyKeyForHourlyCheckIn,
   idempotencyKeyForReport,
+  istHourOf,
+  isWithinHourlyWindow,
   resolveReportDate,
   type ReportSnapshot,
 } from "@/lib/report";
+import { formatIstTime } from "@/lib/date";
+import { istDayKeyFromMs } from "@/lib/stats";
 import { buildReportEmail } from "@/lib/report-email";
 import { renderReportPdfBuffer } from "@/lib/report-pdf";
 import type {
@@ -408,4 +413,106 @@ export async function listReports(nowMs = Date.now()): Promise<ReportsResponse> 
     retryAfterMs: REPORT_STALE_MS,
     reports: rows.map(mapReportDto),
   };
+}
+
+/**
+ * Hourly live progress check-in (waking hours, 8 AM – 10 PM IST): skips if
+ * nothing is logged today, never calls Gemini, and never overwrites or creates
+ * the nightly `DailyReport` row. Sends a live summary + 1-page A4 PDF.
+ */
+export async function runHourlyCheckIn(
+  nowMs = Date.now(),
+  options: { ignoreWindow?: boolean } = {},
+): Promise<ReportRunOutcome> {
+  const reportDate = istDayKeyFromMs(nowMs);
+  const istHour = istHourOf(nowMs);
+
+  if (!options.ignoreWindow && !isWithinHourlyWindow(nowMs)) {
+    return { status: "SKIPPED", reportDate, reportId: null, reason: "outside_hours" };
+  }
+
+  const now = new Date(nowMs);
+  await syncActiveReviewFlag(now);
+  const snapshot = await buildSnapshotForDate(reportDate, nowMs);
+
+  if (
+    snapshot.totalMinutes === 0 &&
+    snapshot.leisureMinutes === 0 &&
+    snapshot.neutralMinutes === 0
+  ) {
+    return { status: "SKIPPED", reportDate, reportId: null, reason: "nothing_logged" };
+  }
+
+  const configResult = readEmailConfig();
+  if (!configResult.ok) {
+    return { status: "FAILED", reportDate, reportId: null, error: configResult.error };
+  }
+
+  // Reuse cached nightly AI notes read-only if today's report was already created.
+  const savedReport = await prisma.dailyReport.findUnique({ where: { reportDate } });
+  const savedAdvice = savedReport ? normalizeAiAdvice(savedReport.aiAdvice) : null;
+
+  const dto: ReportDto = {
+    id: `hourly-${reportDate}-${String(istHour).padStart(2, "0")}`,
+    reportDate,
+    status: "SENDING",
+    totalMinutes: snapshot.totalMinutes,
+    leisureMinutes: snapshot.leisureMinutes,
+    neutralMinutes: snapshot.neutralMinutes,
+    goalMinutes: snapshot.goalMinutes,
+    goalMet: snapshot.goalMet,
+    streak: snapshot.streak,
+    sevenDayAvgMinutes: snapshot.sevenDayAvgMinutes,
+    comparisonMinutes: snapshot.comparisonMinutes,
+    suggestion: snapshot.suggestion,
+    subjectBreakdown: snapshot.subjectBreakdown,
+    aiStatus: savedAdvice ? (savedReport?.aiStatus as AiCoachStatusValue) : "SKIPPED",
+    aiAdvice: savedAdvice,
+    aiModel: savedAdvice ? (savedReport?.aiModel ?? null) : null,
+    needsReview: snapshot.needsReview,
+    reviewNote: snapshot.reviewNote,
+    attemptCount: 1,
+    lastAttemptAt: nowMs,
+    sentAt: null,
+    resendId: null,
+    error: null,
+    createdAt: nowMs,
+  };
+
+  const hourSlug = String(istHour).padStart(2, "0");
+  const attachmentFilename = `study-log-hourly-${reportDate}-${hourSlug}.pdf`;
+  const hourlyLabel = `${formatIstTime(now).toUpperCase()} IST`;
+
+  try {
+    const email = buildReportEmail({
+      ...dto,
+      hourlyLabel,
+      attachmentFilename,
+      appUrl: configResult.config.appUrl,
+    });
+    const pdfBuffer = await renderReportPdfBuffer(dto, "dark");
+
+    const { id: resendId } = await sendEmail({
+      config: configResult.config,
+      subject: email.subject,
+      html: email.html,
+      text: email.text,
+      attachments: [
+        {
+          filename: attachmentFilename,
+          content: pdfBuffer,
+          contentType: "application/pdf",
+        },
+      ],
+      idempotencyKey: idempotencyKeyForHourlyCheckIn(reportDate, istHour),
+    });
+
+    return { status: "SENT", reportDate, reportId: null, resendId };
+  } catch (error) {
+    const message =
+      error instanceof Error && error.message
+        ? error.message
+        : "The hourly email could not be sent.";
+    return { status: "FAILED", reportDate, reportId: null, error: message };
+  }
 }

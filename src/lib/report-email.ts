@@ -23,6 +23,9 @@ export type ReportEmailData = {
   aiAdvice?: AiCoachAdvice | null;
   needsReview: boolean;
   reviewNote: string | null;
+  /** Present on hourly check-ins (e.g. "02:00 PM IST"); omitted on nightly reports. */
+  hourlyLabel?: string | null;
+  attachmentFilename?: string;
   appUrl: string | null;
 };
 
@@ -58,10 +61,23 @@ export function escapeHtml(value: string): string {
 }
 
 export function reportEmailSubject(
-  report: Pick<ReportEmailData, "reportDate" | "totalMinutes" | "goalMinutes" | "goalMet">,
+  report: Pick<
+    ReportEmailData,
+    "reportDate" | "totalMinutes" | "goalMinutes" | "goalMet" | "hourlyLabel"
+  >,
 ): string {
   const date = formatDayKey(report.reportDate);
   const goal = Math.max(1, Math.round(report.goalMinutes));
+
+  if (report.hourlyLabel) {
+    if (report.goalMet) {
+      return `Study Log · ${date} (${report.hourlyLabel}) — goal met (${formatGoal(report.totalMinutes)})`;
+    }
+    if (report.totalMinutes > 0) {
+      return `Study Log · ${date} (${report.hourlyLabel}) — ${formatGoal(report.totalMinutes)} logged today`;
+    }
+    return `Study Log · ${date} (${report.hourlyLabel}) — update`;
+  }
 
   if (report.goalMet) {
     return `Study Log · ${date} — goal met (${formatGoal(report.totalMinutes)})`;
@@ -114,9 +130,19 @@ function buildHtml(report: ReportEmailData): string {
   const cmpColor = cmp > 0 ? COLOR.accent : cmp < 0 ? COLOR.ink : COLOR.muted;
   const preheader = `${formatGoal(totalMinutes)} studied on ${dateShort} — ${goalCopy}. Full PDF report attached.`;
   const subject = reportEmailSubject(report);
+  const isHourly = Boolean(report.hourlyLabel);
+  const attachmentName =
+    report.attachmentFilename ?? `study-log-report-${reportDate}.pdf`;
   const ctaUrl = report.appUrl
-    ? `${report.appUrl.replace(/\/+$/, "")}/reports/${encodeURIComponent(reportDate)}`
+    ? `${report.appUrl.replace(/\/+$/, "")}${isHourly ? "/dashboard" : `/reports/${encodeURIComponent(reportDate)}`}`
     : null;
+  const ctaLabel = isHourly ? "Open live dashboard" : "View report & PDF";
+  const topMeta = isHourly
+    ? `Hourly check-in · ${report.hourlyLabel}`
+    : `Daily report · ${REPORT_TIME_LABEL}`;
+  const cardEyebrow = isHourly
+    ? `So far today · ${dateLong} · ${report.hourlyLabel}`
+    : `Summary · ${dateLong}`;
 
   const noteTitle = report.aiAdvice ? "Coach's note" : "One note";
   const noteText = report.aiAdvice ? report.aiAdvice.headline : report.suggestion;
@@ -126,7 +152,7 @@ function buildHtml(report: ReportEmailData): string {
     ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:24px;">
         <tr>
           <td style="border-radius:999px;background-color:${COLOR.accent};">
-            <a href="${escapeHtml(ctaUrl)}" style="display:inline-block;padding:12px 22px;font-family:${SANS};font-size:13px;font-weight:600;line-height:1;color:${COLOR.accentInk};text-decoration:none;border-radius:999px;">View report &amp; PDF</a>
+            <a href="${escapeHtml(ctaUrl)}" style="display:inline-block;padding:12px 22px;font-family:${SANS};font-size:13px;font-weight:600;line-height:1;color:${COLOR.accentInk};text-decoration:none;border-radius:999px;">${escapeHtml(ctaLabel)}</a>
           </td>
         </tr>
       </table>`
@@ -168,7 +194,7 @@ function buildHtml(report: ReportEmailData): string {
                     <span style="color:${COLOR.accent};">●</span>&nbsp; Study Log
                   </td>
                   <td class="email-brand-meta" align="right" style="font-family:${SANS};font-size:10px;line-height:24px;letter-spacing:0.16em;text-transform:uppercase;color:${COLOR.faint};">
-                    Daily report · ${escapeHtml(REPORT_TIME_LABEL)}
+                    ${escapeHtml(topMeta)}
                   </td>
                 </tr>
               </table>
@@ -180,7 +206,7 @@ function buildHtml(report: ReportEmailData): string {
                 <tr>
                   <td>
                     <div style="font-family:${SANS};font-size:10px;line-height:15px;letter-spacing:0.2em;text-transform:uppercase;color:${COLOR.faint};">
-                      Summary · ${escapeHtml(dateLong)}
+                      ${escapeHtml(cardEyebrow)}
                     </div>
                     <p class="email-total" style="margin:14px 0 0;font-family:${DISPLAY};font-size:52px;line-height:0.95;font-weight:600;letter-spacing:-0.045em;color:${COLOR.ink};font-variant-numeric:tabular-nums;">${escapeHtml(formatGoal(totalMinutes))}</p>
                     <p style="margin:14px 0 0;font-family:${SANS};font-size:14px;line-height:20px;color:${goalMet ? COLOR.accent : COLOR.muted};">${escapeHtml(goalCopy)}</p>
@@ -225,7 +251,7 @@ function buildHtml(report: ReportEmailData): string {
                 <tr>
                   <td style="padding-top:18px;">
                     <p style="margin:0;font-family:${SANS};font-size:12px;line-height:19px;color:${COLOR.muted};">
-                      Your full one-page A4 report (subject split, study/leisure ratio, and tomorrow&apos;s plan) is attached as <strong style="color:${COLOR.ink};font-weight:500;">study-log-report-${escapeHtml(reportDate)}.pdf</strong>.
+                      Your full one-page A4 report (subject split, study/leisure ratio, and ${isHourly ? "live notes" : "tomorrow&apos;s plan"}) is attached as <strong style="color:${COLOR.ink};font-weight:500;">${escapeHtml(attachmentName)}</strong>.
                     </p>
                     ${ctaRow}
                   </td>
@@ -249,7 +275,10 @@ function buildHtml(report: ReportEmailData): string {
 function buildText(report: ReportEmailData): string {
   const leisureMinutes = report.leisureMinutes ?? 0;
   const lines: string[] = [];
-  lines.push("STUDY LOG · DAILY SUMMARY");
+  const isHourly = Boolean(report.hourlyLabel);
+  const attachmentName =
+    report.attachmentFilename ?? `study-log-report-${report.reportDate}.pdf`;
+  lines.push(isHourly ? `STUDY LOG · HOURLY CHECK-IN (${report.hourlyLabel})` : "STUDY LOG · DAILY SUMMARY");
   lines.push(`${formatDayKeyLong(report.reportDate)} · Asia/Kolkata`);
   lines.push("");
   lines.push(`Study: ${formatGoal(report.totalMinutes)}`);
@@ -275,14 +304,22 @@ function buildText(report: ReportEmailData): string {
   }
 
   lines.push("");
-  lines.push(`Attached: study-log-report-${report.reportDate}.pdf`);
+  lines.push(`Attached: ${attachmentName}`);
 
   if (report.appUrl) {
-    lines.push(`Open report: ${report.appUrl.replace(/\/+$/, "")}/reports/${report.reportDate}`);
+    lines.push(
+      isHourly
+        ? `Open dashboard: ${report.appUrl.replace(/\/+$/, "")}/dashboard`
+        : `Open report: ${report.appUrl.replace(/\/+$/, "")}/reports/${report.reportDate}`,
+    );
   }
 
   lines.push("");
-  lines.push(`Study Log · Daily report · ${REPORT_TIME_LABEL}`);
+  lines.push(
+    isHourly
+      ? `Study Log · Hourly check-in · ${report.hourlyLabel}`
+      : `Study Log · Daily report · ${REPORT_TIME_LABEL}`,
+  );
   return lines.join("\n");
 }
 

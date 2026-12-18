@@ -3,8 +3,11 @@ import {
   buildReportSnapshot,
   comparisonLabel,
   comparisonSentence,
+  idempotencyKeyForHourlyCheckIn,
   idempotencyKeyForReport,
   isReportRetryable,
+  istHourOf,
+  isWithinHourlyWindow,
   REPORT_REVIEW_NOTE,
   reportGoalCopy,
   reportProgressPercent,
@@ -77,6 +80,19 @@ describe("idempotencyKeyForReport", () => {
     );
     expect(idempotencyKeyForReport("2026-12-18", 1)).toBe("study-log-report-2026-12-18-attempt-1");
     expect(idempotencyKeyForReport("2026-12-18", 2)).toBe("study-log-report-2026-12-18-attempt-2");
+    expect(idempotencyKeyForHourlyCheckIn("2026-12-18", 8)).toBe("study-log-hourly-2026-12-18-08");
+    expect(idempotencyKeyForHourlyCheckIn("2026-12-18", 22)).toBe("study-log-hourly-2026-12-18-22");
+  });
+});
+
+describe("hourly waking window", () => {
+  it("matches 08:00–22:59 IST and excludes sleeping hours", () => {
+    expect(istHourOf(ist("2026-12-18", "07:59"))).toBe(7);
+    expect(isWithinHourlyWindow(ist("2026-12-18", "07:59"))).toBe(false);
+    expect(isWithinHourlyWindow(ist("2026-12-18", "08:00"))).toBe(true);
+    expect(isWithinHourlyWindow(ist("2026-12-18", "22:30"))).toBe(true);
+    expect(isWithinHourlyWindow(ist("2026-12-18", "23:00"))).toBe(false);
+    expect(isWithinHourlyWindow(ist("2026-12-18", "02:00"))).toBe(false);
   });
 });
 
