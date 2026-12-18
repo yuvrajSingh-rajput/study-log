@@ -1,6 +1,16 @@
 # Study Log
 
-Single-user study time tracker built with Next.js App Router, TypeScript, Tailwind CSS, Prisma + Neon Postgres (`studylog` schema), Resend, `@react-pdf/renderer`, and Gemini (`@google/genai`).
+**A calm, single-user study timer, focus ledger, and nightly AI-coached PDF report.**
+
+Built with Next.js 16 (App Router + TypeScript), Tailwind CSS v4, Prisma + Neon Postgres (`studylog` schema), Resend, `@react-pdf/renderer`, and Gemini (`@google/genai`).
+
+## Highlights
+
+- **Server-persisted timer & floating PiP widget**: Pick a subject, start/pause/stop (`Space` shortcut), keep running timers intact across reloads/deploys, cap unconfirmed runs over 3 hours, and pop out a compact Document Picture-in-Picture widget.
+- **Study vs. Leisure tracking**: Tag subjects as `STUDY`, `LEISURE` (such as Chess or Games), or `NEUTRAL` — only `STUDY` counts toward your daily goal and streak while leisure appears separately.
+- **IST-accurate dashboard & ledger**: Automatic `Asia/Kolkata` day grouping with midnight splits, 7-day trend, subject splits (`Today` / `7d` / `30d`), a yearly heatmap, and full manual session management.
+- **Nightly PDF email + AI Coach**: Automated 9:30 PM IST summary emails with a 1-page A4 PDF report (dark & print-friendly white variants), structured Gemini coaching advice grounded strictly in tracked aggregates, and non-blocking rule-based fallbacks.
+- **Installable PWA & safe data backups**: Install on desktop/mobile as a PWA, and back up or merge-import all study history cleanly as JSON.
 
 ## Environment Variables
 
