@@ -1,8 +1,6 @@
 # Study Log
 
-**A calm, single-user study timer, focus ledger, and nightly AI-coached PDF report.**
-
-Built with Next.js 16 (App Router + TypeScript), Tailwind CSS v4, Prisma + Neon Postgres (`studylog` schema), Resend, `@react-pdf/renderer`, and Gemini (`@google/genai`).
+A calm personal study tracker that keeps focus timers, study-vs-leisure balance, daily goal streaks, and evening AI-coached PDF reports in one quiet place.
 
 ## Highlights
 
