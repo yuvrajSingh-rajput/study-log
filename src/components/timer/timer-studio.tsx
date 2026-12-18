@@ -506,10 +506,6 @@ export function TimerStudio() {
       ? "Goal reached"
       : "Today";
 
-  const pipCaption = active
-    ? `${formatDuration(todayTotal)} today`
-    : `${formatGoal(goalMinutes)} goal today`;
-
   return (
     <>
       <div className="animate-rise grid gap-10 lg:grid-cols-[minmax(0,1fr)_370px] lg:gap-12">
@@ -807,7 +803,8 @@ export function TimerStudio() {
             subjectColor={selectedSubject?.color ?? "#F5C451"}
             status={active ? (running ? "running" : "paused") : "idle"}
             displayMs={active ? elapsedMs : 0}
-            caption={pipCaption}
+            progress={goalMs > 0 ? todayTotal / goalMs : 0}
+            goalMet={goalMet}
             busy={busy !== null}
             onToggle={toggle}
             onStop={stop}

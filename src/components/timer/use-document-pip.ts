@@ -83,8 +83,8 @@ export function useDocumentPip() {
 
     // This call happens synchronously inside the user gesture.
     const request = window.documentPictureInPicture!.requestWindow({
-      width: 280,
-      height: 120,
+      width: 260,
+      height: 84,
     });
 
     const pending = request

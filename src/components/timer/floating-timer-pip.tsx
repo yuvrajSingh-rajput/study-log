@@ -1,6 +1,7 @@
 "use client";
 
 import { Pause, Play, Square } from "lucide-react";
+import { Fragment, useEffect, useRef } from "react";
 import { cn } from "@/lib/cn";
 import { formatClock } from "@/lib/format";
 
@@ -9,7 +10,8 @@ type FloatingTimerPipProps = {
   subjectColor: string;
   status: "idle" | "running" | "paused";
   displayMs: number;
-  caption: string;
+  progress: number;
+  goalMet: boolean;
   busy: boolean;
   onToggle: () => void;
   onStop: () => void;
@@ -20,57 +22,117 @@ export function FloatingTimerPip({
   subjectColor,
   status,
   displayMs,
-  caption,
+  progress,
+  goalMet,
   busy,
   onToggle,
   onStop,
 }: FloatingTimerPipProps) {
+  const rootRef = useRef<HTMLDivElement>(null);
   const active = status !== "idle";
+  const clockParts = formatClock(displayMs).split(":");
+  const pct = goalMet ? 100 : Math.min(100, Math.max(0, Math.round(progress * 100)));
+
+  useEffect(() => {
+    const win = rootRef.current?.ownerDocument.defaultView;
+    if (!win) return;
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (
+        event.code !== "Space" ||
+        event.repeat ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey
+      ) {
+        return;
+      }
+
+      const target = event.target;
+      if (
+        target &&
+        typeof (target as Element).closest === "function" &&
+        (target as Element).closest(
+          "button, a, input, textarea, select, [contenteditable='true'], [role='button']",
+        )
+      ) {
+        return;
+      }
+
+      event.preventDefault();
+      onToggle();
+    }
+
+    win.addEventListener("keydown", handleKeyDown);
+    return () => win.removeEventListener("keydown", handleKeyDown);
+  }, [onToggle]);
 
   return (
-    <div className="flex h-full w-full flex-col justify-between bg-bg px-3.5 py-3 text-ink">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
+    <div
+      ref={rootRef}
+      className="pip-widget flex h-full w-full flex-col overflow-hidden bg-bg text-ink select-none"
+    >
+      <div className="pip-row flex min-h-0 flex-1 items-center justify-between gap-2 p-3">
+        <div className="pip-subject flex min-w-0 flex-1 items-center gap-1.5">
           <span
-            className="size-1.5 shrink-0 rounded-full"
-            style={{ backgroundColor: subjectColor }}
+            className={cn(
+              "size-1.5 shrink-0 rounded-full transition-colors duration-200",
+              status === "paused" && "bg-[#8A94AD]",
+            )}
+            style={status === "paused" ? undefined : { backgroundColor: subjectColor }}
             aria-hidden="true"
           />
-          <span className="truncate text-[11px] font-medium text-muted">
+          <span
+            className="pip-muted pip-subject-name truncate text-[11px] leading-tight"
+            title={subjectName}
+          >
             {subjectName}
           </span>
         </div>
-        <span className="flex shrink-0 items-center gap-1.5 text-[9px] uppercase tracking-[0.18em] text-faint">
-          {status === "running" && (
-            <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />
+
+        <p
+          className={cn(
+            "pip-time shrink-0 font-display text-[clamp(1.1rem,10.7vw,2rem)] font-semibold leading-none tracking-[-0.05em] tabular transition-opacity duration-200",
+            status === "paused" ? "opacity-60" : "opacity-100",
           )}
-          {status === "running" ? "Studying" : status === "paused" ? "Paused" : "Ready"}
-        </span>
-      </div>
+        >
+          {active ? (
+            clockParts.map((part, index) => (
+              <Fragment key={index}>
+                {index > 0 && (
+                  <span
+                    className={status === "running" ? "pip-colon-blink" : undefined}
+                    aria-hidden="true"
+                  >
+                    :
+                  </span>
+                )}
+                <span>{part}</span>
+              </Fragment>
+            ))
+          ) : (
+            "Ready"
+          )}
+        </p>
 
-      <div className="flex items-end justify-between gap-2">
-        <div className="min-w-0">
-          <p className="font-display text-[31px] leading-none tracking-[-0.045em] tabular">
-            {formatClock(displayMs)}
-          </p>
-          <p className="mt-1 truncate text-[9px] leading-3 text-faint">{caption}</p>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1.5 pb-0.5">
+        <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
             onClick={onToggle}
             disabled={busy}
-            aria-label={status === "running" ? "Pause timer" : active ? "Resume timer" : "Start timer"}
-            title={status === "running" ? "Pause" : active ? "Resume" : "Start"}
-            className={cn(
-              "grid size-9 place-items-center rounded-full bg-accent text-accent-ink transition-[filter,transform] duration-200 hover:brightness-105 active:scale-95 disabled:opacity-50",
-            )}
+            aria-label={
+              status === "running"
+                ? "Pause timer"
+                : active
+                  ? "Resume timer"
+                  : "Start timer"
+            }
+            className="pip-btn grid place-items-center rounded-full bg-[#F5C451] text-[#0F1626] transition-[filter,transform] duration-200 hover:brightness-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent active:scale-95 disabled:opacity-50"
           >
             {status === "running" ? (
-              <Pause size={14} strokeWidth={2.2} fill="currentColor" />
+              <Pause size={14} strokeWidth={2.2} fill="currentColor" aria-hidden="true" />
             ) : (
-              <Play size={14} strokeWidth={2.2} fill="currentColor" />
+              <Play size={14} strokeWidth={2.2} fill="currentColor" aria-hidden="true" />
             )}
           </button>
 
@@ -80,13 +142,29 @@ export function FloatingTimerPip({
               onClick={onStop}
               disabled={busy}
               aria-label="Stop timer"
-              title="Stop"
-              className="grid size-9 place-items-center rounded-full border border-line text-muted transition-colors duration-200 hover:border-line-strong hover:text-ink disabled:opacity-50"
+              className="pip-btn grid place-items-center rounded-full border border-line text-muted transition-colors duration-200 hover:border-danger hover:bg-danger/15 hover:text-danger focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent active:scale-95 disabled:opacity-50"
             >
-              <Square size={11} strokeWidth={2} fill="currentColor" />
+              <Square size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" />
             </button>
           )}
         </div>
+      </div>
+
+      <div
+        role="progressbar"
+        aria-label="Daily goal progress"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={pct}
+        className="h-[2px] w-full shrink-0 bg-line"
+      >
+        <div
+          className={cn(
+            "h-full transition-[width,background-color] duration-300",
+            goalMet ? "pip-goal-glow bg-success" : "bg-[#F5C451]",
+          )}
+          style={{ width: `${pct}%` }}
+        />
       </div>
     </div>
   );

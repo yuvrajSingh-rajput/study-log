@@ -293,7 +293,89 @@ html.light .theme-light-only {
   }
 }
 
+.pip-muted {
+  color: #8a94ad;
+}
+
+html.light .pip-muted {
+  color: var(--muted);
+}
+
+.pip-btn {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+}
+
+@media (max-width: 230px), (max-height: 68px) {
+  .pip-row {
+    padding: 4px 6px !important;
+    gap: 4px !important;
+  }
+
+  .pip-subject {
+    flex: 0 0 auto !important;
+  }
+
+  .pip-subject-name {
+    display: none;
+  }
+
+  .pip-time {
+    font-size: clamp(0.95rem, 11vw, 1.5rem) !important;
+  }
+
+  .pip-btn {
+    width: min(36px, calc(100dvh - 10px));
+    height: min(36px, calc(100dvh - 10px));
+    min-width: 24px;
+    min-height: 24px;
+  }
+}
+
+@keyframes pip-colon-blink {
+  0%,
+  49.9% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes pip-goal-glow {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--success) 75%, transparent);
+  }
+  45% {
+    box-shadow: 0 0 10px 2px color-mix(in srgb, var(--success) 85%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.pip-colon-blink {
+  animation: pip-colon-blink 1s steps(1, end) infinite;
+}
+
+.pip-goal-glow {
+  animation: pip-goal-glow 900ms ease-out 1 forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .pip-colon-blink {
+    animation: none !important;
+    opacity: 1 !important;
+  }
+
+  .pip-goal-glow {
+    animation: none !important;
+    box-shadow: none !important;
+  }
+
   *,
   *::before,
   *::after {
