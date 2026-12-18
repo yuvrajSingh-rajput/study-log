@@ -94,6 +94,13 @@ export function isEmailConfigured(env: EmailEnv = process.env): boolean {
   return readEmailConfig(env).ok;
 }
 
+export type EmailAttachment = {
+  filename: string;
+  /** Base64-encoded file content or Buffer (automatically base64-encoded). */
+  content: string | Buffer;
+  contentType?: string;
+};
+
 export type SendEmailInput = {
   config: EmailConfig;
   to?: string;
@@ -101,6 +108,7 @@ export type SendEmailInput = {
   subject: string;
   html: string;
   text: string;
+  attachments?: EmailAttachment[];
   /** Resend deduplicates retries that carry the same key. */
   idempotencyKey?: string;
   timeoutMs?: number;
@@ -132,6 +140,17 @@ export async function sendEmail(input: SendEmailInput): Promise<{ id: string }> 
         subject: input.subject,
         html: input.html,
         text: input.text,
+        ...(input.attachments && input.attachments.length > 0
+          ? {
+              attachments: input.attachments.map((att) => ({
+                filename: att.filename,
+                content: Buffer.isBuffer(att.content)
+                  ? att.content.toString("base64")
+                  : att.content,
+                ...(att.contentType ? { content_type: att.contentType } : {}),
+              })),
+            }
+          : {}),
       }),
       signal: AbortSignal.timeout(timeoutMs),
       cache: "no-store",

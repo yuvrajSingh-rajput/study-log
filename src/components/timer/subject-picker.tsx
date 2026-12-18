@@ -4,8 +4,19 @@ import { Check, LoaderCircle, Plus, RotateCcw, X } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import { apiRequest, ApiClientError } from "@/lib/client-api";
 import { cn } from "@/lib/cn";
-import { MAX_SUBJECT_NAME, SUBJECT_COLORS } from "@/lib/constants";
+import {
+  MAX_SUBJECT_NAME,
+  SUBJECT_COLORS,
+  SUBJECT_KINDS,
+  type SubjectKindValue,
+} from "@/lib/constants";
 import type { SubjectDto } from "@/lib/timer-types";
+
+const KIND_LABELS: Record<SubjectKindValue, string> = {
+  STUDY: "Study",
+  LEISURE: "Leisure",
+  NEUTRAL: "Neutral",
+};
 
 export type Subject = SubjectDto;
 
@@ -29,6 +40,7 @@ export function SubjectPicker({
   const [addOpen, setAddOpen] = useState(false);
   const [name, setName] = useState("");
   const [color, setColor] = useState<string>(SUBJECT_COLORS[0].value);
+  const [kind, setKind] = useState<SubjectKindValue>("STUDY");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [archivedDuplicate, setArchivedDuplicate] = useState<SubjectDto | null>(null);
@@ -38,6 +50,7 @@ export function SubjectPicker({
   function resetForm() {
     setName("");
     setColor(SUBJECT_COLORS[0].value);
+    setKind("STUDY");
     setError(null);
     setArchivedDuplicate(null);
   }
@@ -71,7 +84,7 @@ export function SubjectPicker({
     try {
       const data = await apiRequest<{ subject: SubjectDto }>("/api/subjects", {
         method: "POST",
-        body: JSON.stringify({ name: trimmed, color }),
+        body: JSON.stringify({ name: trimmed, color, kind }),
       });
       onSubjectUpsert(data.subject);
       setAddOpen(false);
@@ -151,6 +164,11 @@ export function SubjectPicker({
                 aria-hidden="true"
               />
               <span>{subject.name}</span>
+              {subject.kind !== "STUDY" && (
+                <span className="rounded-full border border-line px-1.5 py-0.5 text-[9px] uppercase tracking-[0.12em] text-faint">
+                  {subject.kind === "LEISURE" ? "Leisure" : "Break"}
+                </span>
+              )}
             </label>
           );
         })}
@@ -249,6 +267,38 @@ export function SubjectPicker({
                         )}
                       </span>
                       <span className="sr-only">{option.name}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
+
+            <fieldset className="mt-3">
+              <legend className="text-[10px] uppercase tracking-[0.18em] text-faint">
+                Type
+              </legend>
+              <div className="mt-2 grid grid-cols-3 gap-1.5">
+                {SUBJECT_KINDS.map((option) => {
+                  const checked = option === kind;
+                  return (
+                    <label
+                      key={option}
+                      className={cn(
+                        "cursor-pointer rounded-lg border px-2 py-1.5 text-center text-[11px] transition-colors",
+                        checked
+                          ? "border-accent/50 bg-accent-soft text-accent-text"
+                          : "border-line text-muted hover:border-line-strong hover:text-ink",
+                      )}
+                    >
+                      <input
+                        type="radio"
+                        name="new-subject-kind"
+                        value={option}
+                        checked={checked}
+                        onChange={() => setKind(option)}
+                        className="sr-only"
+                      />
+                      {KIND_LABELS[option]}
                     </label>
                   );
                 })}

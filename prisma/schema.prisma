@@ -28,13 +28,26 @@ enum ReportStatus {
   FAILED
 }
 
+enum SubjectKind {
+  STUDY
+  LEISURE
+  NEUTRAL
+}
+
+enum AiCoachStatus {
+  SUCCESS
+  FALLBACK
+  SKIPPED
+}
+
 model Subject {
-  id        String    @id @default(cuid())
-  name      String    @unique
-  color     String    @default("#F5C451")
-  sortOrder Int       @default(0)
-  archived  Boolean   @default(false)
-  createdAt DateTime  @default(now())
+  id        String      @id @default(cuid())
+  name      String      @unique
+  color     String      @default("#F5C451")
+  kind      SubjectKind @default(STUDY)
+  sortOrder Int         @default(0)
+  archived  Boolean     @default(false)
+  createdAt DateTime    @default(now())
   sessions  Session[]
 }
 
@@ -71,16 +84,19 @@ model SessionSegment {
 }
 
 model Settings {
-  id               Int      @id @default(1)
-  dailyGoalMinutes Int      @default(300)
-  updatedAt        DateTime @updatedAt
+  id                Int      @id @default(1)
+  dailyGoalMinutes  Int      @default(300)
+  goalsAndInterests String?
+  updatedAt         DateTime @updatedAt
 }
 
 model DailyReport {
-  id                 String       @id @default(cuid())
-  reportDate         String       @unique // Asia/Kolkata local date, "YYYY-MM-DD"
-  status             ReportStatus @default(SENDING)
+  id                 String         @id @default(cuid())
+  reportDate         String         @unique // Asia/Kolkata local date, "YYYY-MM-DD"
+  status             ReportStatus   @default(SENDING)
   totalMinutes       Int
+  leisureMinutes     Int            @default(0)
+  neutralMinutes     Int            @default(0)
   goalMinutes        Int
   goalMet            Boolean
   streak             Int
@@ -88,15 +104,18 @@ model DailyReport {
   comparisonMinutes  Int
   suggestion         String
   subjectBreakdown   Json
-  needsReview        Boolean      @default(false)
+  aiStatus           AiCoachStatus?
+  aiAdvice           Json?
+  aiModel            String?
+  needsReview        Boolean        @default(false)
   reviewNote         String?
-  attemptCount       Int          @default(0)
+  attemptCount       Int            @default(0)
   lastAttemptAt      DateTime?
   sentAt             DateTime?
   resendId           String?
   error              String?
-  createdAt          DateTime     @default(now())
-  updatedAt          DateTime     @updatedAt
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
 
   @@index([status, lastAttemptAt])
 }

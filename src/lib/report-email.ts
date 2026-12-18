@@ -1,5 +1,5 @@
 import { formatDayKey, formatDayKeyLong } from "@/lib/date";
-import { formatDuration, formatGoal } from "@/lib/format";
+import { formatGoal } from "@/lib/format";
 import {
   comparisonLabel,
   comparisonSentence,
@@ -7,11 +7,12 @@ import {
   reportGoalCopy,
   reportProgressPercent,
 } from "@/lib/report";
-import type { ReportSubjectLine } from "@/lib/report-types";
+import type { AiCoachAdvice, ReportSubjectLine } from "@/lib/report-types";
 
 export type ReportEmailData = {
   reportDate: string;
   totalMinutes: number;
+  leisureMinutes?: number;
   goalMinutes: number;
   goalMet: boolean;
   streak: number;
@@ -19,6 +20,7 @@ export type ReportEmailData = {
   comparisonMinutes: number;
   suggestion: string;
   subjectBreakdown: ReportSubjectLine[];
+  aiAdvice?: AiCoachAdvice | null;
   needsReview: boolean;
   reviewNote: string | null;
   appUrl: string | null;
@@ -40,11 +42,11 @@ const COLOR = {
   faint: "#6d7a91",
   accent: "#f5c451",
   accentInk: "#1b1607",
+  leisure: "#7e8aa2",
 } as const;
 
 const DISPLAY = "'Bricolage Grotesque', Georgia, 'Times New Roman', serif";
 const SANS = "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
-const FALLBACK_COLOR = "#94A1B8";
 
 export function escapeHtml(value: string): string {
   return value
@@ -53,11 +55,6 @@ export function escapeHtml(value: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
-}
-
-/** Only allow plain hex colours into style attributes. */
-function safeColor(color: string): string {
-  return /^#[0-9a-fA-F]{3,8}$/.test(color) ? color : FALLBACK_COLOR;
 }
 
 export function reportEmailSubject(
@@ -95,63 +92,41 @@ function statCell(args: {
   valueColor?: string;
   first?: boolean;
 }): string {
-  const padding = args.first ? "16px 12px 16px 0" : "16px 12px";
+  const padding = args.first ? "14px 12px 14px 0" : "14px 12px";
   const rule = args.first ? "" : `border-left:1px solid ${COLOR.border};`;
   const suffix = args.suffix
     ? ` <span style="font-family:${SANS};font-size:12px;font-weight:400;letter-spacing:0;color:${COLOR.faint};">${escapeHtml(args.suffix)}</span>`
     : "";
   return `<td class="email-stat" width="33.33%" valign="top" style="${padding};${rule}border-top:1px solid ${COLOR.border};border-bottom:1px solid ${COLOR.border};">
     <div style="font-family:${SANS};font-size:10px;line-height:14px;letter-spacing:0.14em;text-transform:uppercase;color:${COLOR.faint};">${escapeHtml(args.label)}</div>
-    <div style="margin-top:8px;font-family:${DISPLAY};font-size:26px;line-height:1;font-weight:600;letter-spacing:-0.02em;color:${args.valueColor ?? COLOR.ink};font-variant-numeric:tabular-nums;">${escapeHtml(args.value)}${suffix}</div>
+    <div style="margin-top:7px;font-family:${DISPLAY};font-size:24px;line-height:1;font-weight:600;letter-spacing:-0.02em;color:${args.valueColor ?? COLOR.ink};font-variant-numeric:tabular-nums;">${escapeHtml(args.value)}${suffix}</div>
   </td>`;
-}
-
-function subjectRowsHtml(report: ReportEmailData): string {
-  const lines = report.subjectBreakdown;
-  if (lines.length === 0) {
-    return `<p style="margin:14px 0 0;font-family:${SANS};font-size:14px;line-height:22px;color:${COLOR.muted};">No time was logged on this day.</p>`;
-  }
-
-  const totalMs = lines.reduce((sum, line) => sum + Math.max(0, line.ms), 0);
-  return lines
-    .map((line) => {
-      const color = safeColor(line.color);
-      const share = totalMs > 0 ? Math.round((line.ms / totalMs) * 100) : 0;
-      const archived = line.archived
-        ? ` <span style="font-family:${SANS};font-size:9px;letter-spacing:0.12em;text-transform:uppercase;color:${COLOR.faint};">Archived</span>`
-        : "";
-      return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:16px;">
-        <tr>
-          <td style="font-family:${SANS};font-size:14px;line-height:20px;color:${COLOR.ink};">
-            <span style="color:${color};font-size:13px;line-height:1;">●</span>&nbsp; ${escapeHtml(line.name)}${archived}
-          </td>
-          <td align="right" nowrap style="font-family:${SANS};font-size:13px;line-height:20px;color:${COLOR.ink};font-variant-numeric:tabular-nums;">
-            ${escapeHtml(formatDuration(line.ms))}&nbsp;&nbsp;<span style="display:inline-block;width:34px;text-align:right;font-size:12px;color:${COLOR.faint};">${share}%</span>
-          </td>
-        </tr>
-      </table>
-      <div style="margin-top:7px;">${barHtml(share, color, 6)}</div>`;
-    })
-    .join("\n");
 }
 
 function buildHtml(report: ReportEmailData): string {
   const { reportDate, totalMinutes, goalMinutes, goalMet } = report;
+  const leisureMinutes = report.leisureMinutes ?? 0;
   const dateLong = formatDayKeyLong(reportDate);
   const dateShort = formatDayKey(reportDate);
   const goalCopy = reportGoalCopy(totalMinutes, goalMinutes);
   const pct = reportProgressPercent(totalMinutes, goalMinutes);
   const cmp = Math.round(report.comparisonMinutes);
   const cmpColor = cmp > 0 ? COLOR.accent : cmp < 0 ? COLOR.ink : COLOR.muted;
-  const preheader = `${formatGoal(totalMinutes)} studied on ${dateShort} — ${goalCopy}.`;
+  const preheader = `${formatGoal(totalMinutes)} studied on ${dateShort} — ${goalCopy}. Full PDF report attached.`;
   const subject = reportEmailSubject(report);
-  const ctaUrl = report.appUrl ? `${report.appUrl.replace(/\/+$/, "")}/reports` : null;
+  const ctaUrl = report.appUrl
+    ? `${report.appUrl.replace(/\/+$/, "")}/reports/${encodeURIComponent(reportDate)}`
+    : null;
+
+  const noteTitle = report.aiAdvice ? "Coach's note" : "One note";
+  const noteText = report.aiAdvice ? report.aiAdvice.headline : report.suggestion;
+  const noteSubtext = report.aiAdvice ? report.aiAdvice.gap_analysis : null;
 
   const ctaRow = ctaUrl
-    ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:28px;">
+    ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:24px;">
         <tr>
           <td style="border-radius:999px;background-color:${COLOR.accent};">
-            <a href="${escapeHtml(ctaUrl)}" style="display:inline-block;padding:13px 24px;font-family:${SANS};font-size:14px;font-weight:600;line-height:1;color:${COLOR.accentInk};text-decoration:none;border-radius:999px;">Open Study Log</a>
+            <a href="${escapeHtml(ctaUrl)}" style="display:inline-block;padding:12px 22px;font-family:${SANS};font-size:13px;font-weight:600;line-height:1;color:${COLOR.accentInk};text-decoration:none;border-radius:999px;">View report &amp; PDF</a>
           </td>
         </tr>
       </table>`
@@ -173,23 +148,23 @@ function buildHtml(report: ReportEmailData): string {
   <style>
     @media (max-width: 480px) {
       .email-pad { padding: 22px 18px !important; }
-      .email-total { font-size: 46px !important; }
-      .email-stat { padding: 14px 10px !important; }
+      .email-total { font-size: 44px !important; }
+      .email-stat { padding: 12px 8px !important; }
       .email-brand-meta { display: none !important; }
     }
   </style>
 </head>
 <body style="margin:0;padding:0;width:100%;background-color:${COLOR.bg};color:${COLOR.ink};-webkit-text-size-adjust:100%;">
-  <div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">${escapeHtml(preheader)}&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>
+  <div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">${escapeHtml(preheader)}&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${COLOR.bg}" style="background-color:${COLOR.bg};">
     <tr>
-      <td align="center" style="padding:28px 12px 36px;">
-        <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;">
+      <td align="center" style="padding:26px 12px 34px;">
+        <table role="presentation" width="580" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:580px;">
           <tr>
-            <td style="padding:0 6px 16px;">
+            <td style="padding:0 6px 14px;">
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
                 <tr>
-                  <td style="font-family:${DISPLAY};font-size:19px;line-height:24px;font-weight:600;letter-spacing:-0.02em;color:${COLOR.ink};">
+                  <td style="font-family:${DISPLAY};font-size:18px;line-height:24px;font-weight:600;letter-spacing:-0.02em;color:${COLOR.ink};">
                     <span style="color:${COLOR.accent};">●</span>&nbsp; Study Log
                   </td>
                   <td class="email-brand-meta" align="right" style="font-family:${SANS};font-size:10px;line-height:24px;letter-spacing:0.16em;text-transform:uppercase;color:${COLOR.faint};">
@@ -200,31 +175,29 @@ function buildHtml(report: ReportEmailData): string {
             </td>
           </tr>
           <tr>
-            <td class="email-pad" style="background-color:${COLOR.sheet};border:1px solid ${COLOR.border};border-radius:22px;padding:32px 30px 30px;">
+            <td class="email-pad" style="background-color:${COLOR.sheet};border:1px solid ${COLOR.border};border-radius:20px;padding:28px 26px;">
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
                 <tr>
                   <td>
                     <div style="font-family:${SANS};font-size:10px;line-height:15px;letter-spacing:0.2em;text-transform:uppercase;color:${COLOR.faint};">
-                      Daily report · ${escapeHtml(dateLong)}
+                      Summary · ${escapeHtml(dateLong)}
                     </div>
-                    <p class="email-total" style="margin:16px 0 0;font-family:${DISPLAY};font-size:58px;line-height:0.95;font-weight:600;letter-spacing:-0.045em;color:${COLOR.ink};font-variant-numeric:tabular-nums;">${escapeHtml(formatGoal(totalMinutes))}</p>
-                    <p style="margin:16px 0 0;font-family:${SANS};font-size:14px;line-height:21px;color:${goalMet ? COLOR.accent : COLOR.muted};">${escapeHtml(goalCopy)}</p>
+                    <p class="email-total" style="margin:14px 0 0;font-family:${DISPLAY};font-size:52px;line-height:0.95;font-weight:600;letter-spacing:-0.045em;color:${COLOR.ink};font-variant-numeric:tabular-nums;">${escapeHtml(formatGoal(totalMinutes))}</p>
+                    <p style="margin:14px 0 0;font-family:${SANS};font-size:14px;line-height:20px;color:${goalMet ? COLOR.accent : COLOR.muted};">${escapeHtml(goalCopy)}</p>
+                    ${
+                      leisureMinutes > 0
+                        ? `<p style="margin:6px 0 0;font-family:${SANS};font-size:12px;line-height:18px;color:${COLOR.leisure};">Leisure logged separately: ${escapeHtml(formatGoal(leisureMinutes))}</p>`
+                        : ""
+                    }
                   </td>
                 </tr>
                 <tr>
-                  <td style="padding-top:18px;">
-                    ${barHtml(pct, COLOR.accent, 10)}
-                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:8px;">
-                      <tr>
-                        <td style="font-family:${SANS};font-size:10px;line-height:14px;letter-spacing:0.14em;text-transform:uppercase;color:${COLOR.faint};">0h</td>
-                        <td align="center" style="font-family:${SANS};font-size:10px;line-height:14px;letter-spacing:0.14em;text-transform:uppercase;color:${goalMet ? COLOR.accent : COLOR.faint};">${goalMet ? "Goal met" : `${Math.min(99, pct)}%`}</td>
-                        <td align="right" style="font-family:${SANS};font-size:10px;line-height:14px;letter-spacing:0.14em;text-transform:uppercase;color:${COLOR.faint};">Goal ${escapeHtml(formatGoal(goalMinutes))}</td>
-                      </tr>
-                    </table>
+                  <td style="padding-top:16px;">
+                    ${barHtml(pct, COLOR.accent, 8)}
                   </td>
                 </tr>
                 <tr>
-                  <td style="padding-top:26px;">
+                  <td style="padding-top:22px;">
                     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
                       <tr>
                         ${statCell({ label: "Streak", value: String(report.streak), suffix: report.streak === 1 ? "day" : "days", first: true })}
@@ -232,36 +205,37 @@ function buildHtml(report: ReportEmailData): string {
                         ${statCell({ label: "vs average", value: comparisonLabel(report.comparisonMinutes), valueColor: cmpColor })}
                       </tr>
                     </table>
-                    <p style="margin:18px 0 0;font-family:${SANS};font-size:13px;line-height:21px;color:${COLOR.muted};">${escapeHtml(comparisonSentence(report.comparisonMinutes, report.sevenDayAvgMinutes))}</p>
+                    <p style="margin:14px 0 0;font-family:${SANS};font-size:13px;line-height:20px;color:${COLOR.muted};">${escapeHtml(comparisonSentence(report.comparisonMinutes, report.sevenDayAvgMinutes))}</p>
                   </td>
                 </tr>
                 <tr>
-                  <td style="padding-top:28px;">
-                    <div style="border-top:1px solid ${COLOR.border};padding-top:22px;font-family:${SANS};font-size:10px;line-height:15px;letter-spacing:0.2em;text-transform:uppercase;color:${COLOR.faint};">Where the time went</div>
-                    ${subjectRowsHtml(report)}
-                  </td>
-                </tr>
-                <tr>
-                  <td style="padding-top:28px;">
+                  <td style="padding-top:22px;">
                     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
                       <tr>
-                        <td style="background-color:${COLOR.raised};border-left:3px solid ${COLOR.accent};border-radius:6px;padding:15px 18px;">
-                          <div style="font-family:${SANS};font-size:10px;line-height:15px;letter-spacing:0.2em;text-transform:uppercase;color:${COLOR.accent};">One note</div>
-                          <div style="margin-top:6px;font-family:${SANS};font-size:14px;line-height:22px;color:${COLOR.ink};">${escapeHtml(report.suggestion)}</div>
+                        <td style="background-color:${COLOR.raised};border-left:3px solid ${COLOR.accent};border-radius:6px;padding:14px 16px;">
+                          <div style="font-family:${SANS};font-size:10px;line-height:15px;letter-spacing:0.2em;text-transform:uppercase;color:${COLOR.accent};">${escapeHtml(noteTitle)}</div>
+                          <div style="margin-top:6px;font-family:${SANS};font-size:14px;line-height:21px;font-weight:500;color:${COLOR.ink};">${escapeHtml(noteText)}</div>
+                          ${noteSubtext ? `<div style="margin-top:6px;font-family:${SANS};font-size:13px;line-height:19px;color:${COLOR.muted};">${escapeHtml(noteSubtext)}</div>` : ""}
                         </td>
                       </tr>
                     </table>
                     ${reviewRow}
                   </td>
                 </tr>
-                ${ctaRow ? `<tr><td>${ctaRow}</td></tr>` : ""}
+                <tr>
+                  <td style="padding-top:18px;">
+                    <p style="margin:0;font-family:${SANS};font-size:12px;line-height:19px;color:${COLOR.muted};">
+                      Your full one-page A4 report (subject split, study/leisure ratio, and tomorrow&apos;s plan) is attached as <strong style="color:${COLOR.ink};font-weight:500;">study-log-report-${escapeHtml(reportDate)}.pdf</strong>.
+                    </p>
+                    ${ctaRow}
+                  </td>
+                </tr>
               </table>
             </td>
           </tr>
           <tr>
-            <td style="padding:18px 6px 0;font-family:${SANS};font-size:11px;line-height:18px;color:${COLOR.faint};">
+            <td style="padding:16px 6px 0;font-family:${SANS};font-size:11px;line-height:18px;color:${COLOR.faint};">
               <p style="margin:0;">Study Log · Daily report for ${escapeHtml(dateLong)} (Asia/Kolkata).</p>
-              <p style="margin:6px 0 0;">You are receiving this because the daily report is on for your Study Log. Sessions crossing midnight are split by IST day, and a timer left running without confirmation counts for at most 3 hours.</p>
             </td>
           </tr>
         </table>
@@ -273,44 +247,38 @@ function buildHtml(report: ReportEmailData): string {
 }
 
 function buildText(report: ReportEmailData): string {
+  const leisureMinutes = report.leisureMinutes ?? 0;
   const lines: string[] = [];
-  lines.push("STUDY LOG · DAILY REPORT");
+  lines.push("STUDY LOG · DAILY SUMMARY");
   lines.push(`${formatDayKeyLong(report.reportDate)} · Asia/Kolkata`);
   lines.push("");
-  lines.push(`${formatGoal(report.totalMinutes)} logged`);
+  lines.push(`Study: ${formatGoal(report.totalMinutes)}`);
   lines.push(reportGoalCopy(report.totalMinutes, report.goalMinutes));
+  if (leisureMinutes > 0) {
+    lines.push(`Leisure (tracked separately): ${formatGoal(leisureMinutes)}`);
+  }
   lines.push("");
   lines.push(`Streak: ${report.streak} ${report.streak === 1 ? "day" : "days"}`);
   lines.push(`7-day average: ${formatGoal(report.sevenDayAvgMinutes)}`);
   lines.push(`vs average: ${comparisonLabel(report.comparisonMinutes)}`);
   lines.push(comparisonSentence(report.comparisonMinutes, report.sevenDayAvgMinutes));
   lines.push("");
-  lines.push("WHERE THE TIME WENT");
-
-  if (report.subjectBreakdown.length === 0) {
-    lines.push("No time was logged on this day.");
-  } else {
-    const totalMs = report.subjectBreakdown.reduce((sum, line) => sum + Math.max(0, line.ms), 0);
-    for (const line of report.subjectBreakdown) {
-      const share = totalMs > 0 ? Math.round((line.ms / totalMs) * 100) : 0;
-      lines.push(
-        `- ${line.name}${line.archived ? " (archived)" : ""}: ${formatDuration(line.ms)} (${share}%)`,
-      );
-    }
+  lines.push(report.aiAdvice ? "COACH'S NOTE" : "ONE NOTE");
+  lines.push(report.aiAdvice ? report.aiAdvice.headline : report.suggestion);
+  if (report.aiAdvice?.gap_analysis) {
+    lines.push(report.aiAdvice.gap_analysis);
   }
-
-  lines.push("");
-  lines.push("ONE NOTE");
-  lines.push(report.suggestion);
 
   if (report.needsReview && report.reviewNote) {
     lines.push("");
     lines.push(report.reviewNote);
   }
 
+  lines.push("");
+  lines.push(`Attached: study-log-report-${report.reportDate}.pdf`);
+
   if (report.appUrl) {
-    lines.push("");
-    lines.push(`Open Study Log: ${report.appUrl.replace(/\/+$/, "")}/reports`);
+    lines.push(`Open report: ${report.appUrl.replace(/\/+$/, "")}/reports/${report.reportDate}`);
   }
 
   lines.push("");
@@ -318,7 +286,7 @@ function buildText(report: ReportEmailData): string {
   return lines.join("\n");
 }
 
-/** The daily report email: table-based HTML that mirrors the app, plus plain text. */
+/** Short summary email paired with the 1-page A4 PDF attachment. */
 export function buildReportEmail(report: ReportEmailData): BuiltReportEmail {
   return {
     subject: reportEmailSubject(report),

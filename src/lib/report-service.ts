@@ -1,5 +1,11 @@
 import { Prisma, type DailyReport } from "@prisma/client";
-import { DEFAULT_GOAL_MINUTES, REPORT_LIST_LIMIT, REPORT_STALE_MS } from "@/lib/constants";
+import { AiCoachAdviceSchema, generateCoachAdvice } from "@/lib/coach";
+import {
+  DEFAULT_GOAL_MINUTES,
+  isSubjectKind,
+  REPORT_LIST_LIMIT,
+  REPORT_STALE_MS,
+} from "@/lib/constants";
 import { prisma } from "@/lib/db";
 import { readEmailConfig, sendEmail } from "@/lib/email";
 import { ApiError } from "@/lib/errors";
@@ -10,7 +16,10 @@ import {
   type ReportSnapshot,
 } from "@/lib/report";
 import { buildReportEmail } from "@/lib/report-email";
+import { renderReportPdfBuffer } from "@/lib/report-pdf";
 import type {
+  AiCoachAdvice,
+  AiCoachStatusValue,
   ReportDto,
   ReportRunOutcome,
   ReportsResponse,
@@ -34,7 +43,7 @@ export function normalizeSubjectBreakdown(value: unknown): ReportSubjectLine[] {
   const lines: ReportSubjectLine[] = [];
   for (const item of value) {
     if (!isRecord(item)) continue;
-    const { subjectId, name, color, ms, archived } = item;
+    const { subjectId, name, color, ms, archived, kind } = item;
     if (typeof subjectId !== "string" || typeof name !== "string" || typeof color !== "string") {
       continue;
     }
@@ -43,11 +52,18 @@ export function normalizeSubjectBreakdown(value: unknown): ReportSubjectLine[] {
       subjectId,
       name,
       color,
+      kind: isSubjectKind(kind) ? kind : "STUDY",
       ms: Math.max(0, Math.round(ms)),
       archived: archived === true,
     });
   }
   return lines;
+}
+
+export function normalizeAiAdvice(value: unknown): AiCoachAdvice | null {
+  if (!value) return null;
+  const parsed = AiCoachAdviceSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 export function mapReportDto(row: DailyReport): ReportDto {
@@ -56,6 +72,8 @@ export function mapReportDto(row: DailyReport): ReportDto {
     reportDate: row.reportDate,
     status: row.status as ReportStatusValue,
     totalMinutes: row.totalMinutes,
+    leisureMinutes: row.leisureMinutes,
+    neutralMinutes: row.neutralMinutes,
     goalMinutes: row.goalMinutes,
     goalMet: row.goalMet,
     streak: row.streak,
@@ -63,6 +81,9 @@ export function mapReportDto(row: DailyReport): ReportDto {
     comparisonMinutes: row.comparisonMinutes,
     suggestion: row.suggestion,
     subjectBreakdown: normalizeSubjectBreakdown(row.subjectBreakdown),
+    aiStatus: (row.aiStatus as AiCoachStatusValue | null) ?? null,
+    aiAdvice: normalizeAiAdvice(row.aiAdvice),
+    aiModel: row.aiModel ?? null,
     needsReview: row.needsReview,
     reviewNote: row.reviewNote,
     attemptCount: row.attemptCount,
@@ -85,7 +106,7 @@ async function buildSnapshotForDate(
       update: {},
     }),
     prisma.subject.findMany({
-      select: { id: true, name: true, color: true, archived: true },
+      select: { id: true, name: true, color: true, kind: true, archived: true },
     }),
     prisma.session.findMany({
       select: {
@@ -98,25 +119,24 @@ async function buildSnapshotForDate(
     }),
   ]);
 
+  const kindBySubjectId = new Map(subjects.map((subject) => [subject.id, subject.kind]));
+
   return buildReportSnapshot({
     nowMs,
     reportDate,
     goalMinutes: settings.dailyGoalMinutes,
+    goalsAndInterests: settings.goalsAndInterests,
     subjects,
     sessions: sessions.map((session) => ({
       id: session.id,
       subjectId: session.subjectId,
+      kind: kindBySubjectId.get(session.subjectId) ?? "STUDY",
       needsReview: session.needsReview && !session.reviewedAt,
       segments: session.segments,
     })),
   });
 }
 
-/**
- * Atomically moves a row into SENDING if it may be attempted: FAILED rows
- * always, and SENDING rows whose claim is older than the stale window (or has
- * no timestamp at all). Returns null when another worker owns it or it is SENT.
- */
 async function claimReport(id: string, now: Date): Promise<DailyReport | null> {
   const staleBefore = new Date(now.getTime() - REPORT_STALE_MS);
   const result = await prisma.dailyReport.updateMany({
@@ -199,7 +219,7 @@ async function failClaimedReport(
   return { status: "FAILED", reportDate, reportId: id, error };
 }
 
-/** Sends the stored snapshot for a row this worker has already claimed. */
+/** Sends the stored snapshot and freshly rendered PDF for a row this worker claimed. */
 async function deliverClaimedReport(row: DailyReport): Promise<ReportRunOutcome> {
   const configResult = readEmailConfig();
   if (!configResult.ok) {
@@ -207,9 +227,12 @@ async function deliverClaimedReport(row: DailyReport): Promise<ReportRunOutcome>
   }
 
   const config = configResult.config;
+  const dto = mapReportDto(row);
   let email: ReturnType<typeof buildReportEmail>;
+  let pdfBuffer: Buffer;
   try {
-    email = buildReportEmail({ ...mapReportDto(row), appUrl: config.appUrl });
+    email = buildReportEmail({ ...dto, appUrl: config.appUrl });
+    pdfBuffer = await renderReportPdfBuffer(dto, "dark");
   } catch (error) {
     return failClaimedReport(
       row.id,
@@ -224,6 +247,13 @@ async function deliverClaimedReport(row: DailyReport): Promise<ReportRunOutcome>
       subject: email.subject,
       html: email.html,
       text: email.text,
+      attachments: [
+        {
+          filename: `study-log-report-${row.reportDate}.pdf`,
+          content: pdfBuffer.toString("base64"),
+          contentType: "application/pdf",
+        },
+      ],
       idempotencyKey: idempotencyKeyForReport(row.reportDate),
     });
 
@@ -248,9 +278,9 @@ async function deliverClaimedReport(row: DailyReport): Promise<ReportRunOutcome>
 }
 
 /**
- * Nightly job: write (or reuse) the snapshot for the evening's report date,
- * claim it atomically and deliver it through Resend. A second run on the same
- * day is a no-op unless the first attempt failed or stalled past 10 minutes.
+ * Nightly job: write (or reuse) the snapshot and cached AI coach advice for
+ * the evening's report date, claim it atomically, render the PDF from the
+ * stored snapshot, and deliver it through Resend.
  */
 export async function runDailyReport(nowMs = Date.now()): Promise<ReportRunOutcome> {
   const reportDate = resolveReportDate(nowMs);
@@ -262,6 +292,7 @@ export async function runDailyReport(nowMs = Date.now()): Promise<ReportRunOutco
   if (!row) {
     await syncActiveReviewFlag(now);
     const snapshot = await buildSnapshotForDate(reportDate, nowMs);
+    const coachResult = await generateCoachAdvice(snapshot.coachPayload);
 
     try {
       row = await prisma.dailyReport.create({
@@ -269,6 +300,8 @@ export async function runDailyReport(nowMs = Date.now()): Promise<ReportRunOutco
           reportDate: snapshot.reportDate,
           status: "SENDING",
           totalMinutes: snapshot.totalMinutes,
+          leisureMinutes: snapshot.leisureMinutes,
+          neutralMinutes: snapshot.neutralMinutes,
           goalMinutes: snapshot.goalMinutes,
           goalMet: snapshot.goalMet,
           streak: snapshot.streak,
@@ -276,6 +309,12 @@ export async function runDailyReport(nowMs = Date.now()): Promise<ReportRunOutco
           comparisonMinutes: snapshot.comparisonMinutes,
           suggestion: snapshot.suggestion,
           subjectBreakdown: snapshot.subjectBreakdown as unknown as Prisma.InputJsonValue,
+          aiStatus: coachResult.aiStatus,
+          aiAdvice:
+            coachResult.aiAdvice !== null
+              ? (coachResult.aiAdvice as unknown as Prisma.InputJsonValue)
+              : Prisma.JsonNull,
+          aiModel: coachResult.aiModel,
           needsReview: snapshot.needsReview,
           reviewNote: snapshot.reviewNote,
           attemptCount: 1,
@@ -286,7 +325,6 @@ export async function runDailyReport(nowMs = Date.now()): Promise<ReportRunOutco
       claimed = true;
     } catch (error) {
       if (!isUniqueViolation(error)) throw error;
-      // Another worker created the row first; try to claim the row it wrote.
       row = await prisma.dailyReport.findUnique({ where: { reportDate } });
     }
   }
@@ -313,8 +351,7 @@ export async function runDailyReport(nowMs = Date.now()): Promise<ReportRunOutco
 
 /**
  * Reports-page "Resend": claims a failed or stalled report and sends the same
- * stored snapshot again with the same idempotency key. Returns the row as it
- * stands after the attempt, even when delivery failed (the error shows inline).
+ * stored snapshot again with the same idempotency key (never re-calling Gemini).
  */
 export async function resendReportById(
   id: string,
@@ -349,6 +386,12 @@ export async function resendReportById(
     throw new ApiError(404, "That report doesn't exist.", "report_not_found");
   }
   return { report: mapReportDto(finalRow) };
+}
+
+export async function getReportByDate(reportDate: string): Promise<ReportDto | null> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(reportDate)) return null;
+  const row = await prisma.dailyReport.findUnique({ where: { reportDate } });
+  return row ? mapReportDto(row) : null;
 }
 
 export async function listReports(nowMs = Date.now()): Promise<ReportsResponse> {

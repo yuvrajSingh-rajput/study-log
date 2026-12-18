@@ -87,9 +87,11 @@ export async function buildDashboardState(nowMs = Date.now()): Promise<Dashboard
   const goalMs = goalMinutes * 60 * 1000;
   const todayKey = istDayKeyFromMs(nowMs);
 
+  const kindBySubjectId = new Map(subjects.map((subject) => [subject.id, subject.kind]));
   const statInput: StatSession[] = sessions.map((session) => ({
     id: session.id,
     subjectId: session.subjectId,
+    kind: kindBySubjectId.get(session.subjectId) ?? "STUDY",
     needsReview: session.needsReview && !session.reviewedAt,
     segments: session.segments,
   }));
@@ -107,6 +109,7 @@ export async function buildDashboardState(nowMs = Date.now()): Promise<Dashboard
   const last7: DashboardDayDto[] = last7Keys.map((key) => ({
     dayKey: key,
     ms: Math.round(days.get(key)?.totalMs ?? 0),
+    leisureMs: Math.round(days.get(key)?.leisureMs ?? 0),
   }));
 
   const thisMonday = shiftDayKey(todayKey, -mondayOffset(todayKey));
@@ -135,12 +138,15 @@ export async function buildDashboardState(nowMs = Date.now()): Promise<Dashboard
 
   const hasHistory =
     activeRow !== null ||
-    [...days.values()].some((day) => day.totalMs > 0);
+    [...days.values()].some(
+      (day) => day.totalMs > 0 || day.leisureMs > 0 || day.neutralMs > 0,
+    );
 
   const subjectList: DashboardSubjectDto[] = subjects.map((subject) => ({
     id: subject.id,
     name: subject.name,
     color: subject.color,
+    kind: subject.kind,
     archived: subject.archived,
     sortOrder: subject.sortOrder,
   }));
@@ -151,6 +157,8 @@ export async function buildDashboardState(nowMs = Date.now()): Promise<Dashboard
     today: {
       dayKey: todayKey,
       totalMs: Math.round(days.get(todayKey)?.totalMs ?? 0),
+      leisureMs: Math.round(days.get(todayKey)?.leisureMs ?? 0),
+      neutralMs: Math.round(days.get(todayKey)?.neutralMs ?? 0),
     },
     streakBase,
     subjects: subjectList,

@@ -5,21 +5,27 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
+  Download,
   LoaderCircle,
   LogOut,
   RotateCcw,
+  Sparkles,
   Target,
+  Upload,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { InstallAppSection } from "@/components/pwa/pwa-support";
 import { apiRequest } from "@/lib/client-api";
 import { cn } from "@/lib/cn";
 import {
   DEFAULT_GOAL_MINUTES,
   MAX_GOAL_MINUTES,
+  MAX_GOALS_INTERESTS_LENGTH,
   MAX_SUBJECT_NAME,
   MIN_GOAL_MINUTES,
   SUBJECT_COLORS,
+  SUBJECT_KINDS,
+  type SubjectKindValue,
 } from "@/lib/constants";
 import { formatGoal } from "@/lib/format";
 import type { SubjectDto } from "@/lib/timer-types";
@@ -29,6 +35,12 @@ type SubjectWithCount = SubjectDto & { sessionCount?: number };
 type MutationResult = {
   error?: string;
   subject?: SubjectWithCount;
+};
+
+const KIND_LABELS: Record<SubjectKindValue, string> = {
+  STUDY: "Study",
+  LEISURE: "Leisure",
+  NEUTRAL: "Neutral",
 };
 
 function sortSubjects(list: SubjectWithCount[]): SubjectWithCount[] {
@@ -83,6 +95,7 @@ type SubjectRowProps = {
   reorderBusy?: boolean;
   onRename: (id: string, name: string) => Promise<MutationResult>;
   onRecolor: (id: string, color: string) => Promise<MutationResult>;
+  onChangeKind: (id: string, kind: SubjectKindValue) => Promise<MutationResult>;
   onSetArchived: (id: string, archived: boolean) => Promise<MutationResult>;
   onMove: (id: string, direction: -1 | 1) => void;
 };
@@ -95,6 +108,7 @@ function SubjectRow({
   reorderBusy = false,
   onRename,
   onRecolor,
+  onChangeKind,
   onSetArchived,
   onMove,
 }: SubjectRowProps) {
@@ -103,6 +117,7 @@ function SubjectRow({
   const [error, setError] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [recoloring, setRecoloring] = useState<string | null>(null);
+  const [changingKind, setChangingKind] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [archiving, setArchiving] = useState(false);
 
@@ -184,6 +199,15 @@ function SubjectRow({
     if (result.error) setError(result.error);
   }
 
+  async function pickKind(nextKind: SubjectKindValue) {
+    if (changingKind || nextKind === subject.kind) return;
+    setChangingKind(true);
+    setError(null);
+    const result = await onChangeKind(subject.id, nextKind);
+    setChangingKind(false);
+    if (result.error) setError(result.error);
+  }
+
   if (archived) {
     return (
       <li className="py-3">
@@ -194,7 +218,14 @@ function SubjectRow({
             aria-hidden="true"
           />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm text-muted">{subject.name}</p>
+            <div className="flex items-center gap-2">
+              <p className="truncate text-sm text-muted">{subject.name}</p>
+              {subject.kind !== "STUDY" && (
+                <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 text-[9px] uppercase tracking-[0.12em] text-faint">
+                  {KIND_LABELS[subject.kind]}
+                </span>
+              )}
+            </div>
             <p className="mt-0.5 text-[10px] text-faint">
               {count} session{count === 1 ? "" : "s"} kept in history
             </p>
@@ -292,7 +323,33 @@ function SubjectRow({
           </p>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex flex-wrap shrink-0 items-center gap-1">
+          <div
+            role="group"
+            aria-label={`Type for ${subject.name}`}
+            className="mr-1 inline-flex rounded-full border border-line bg-bg-raised p-0.5"
+          >
+            {SUBJECT_KINDS.map((kind) => {
+              const active = subject.kind === kind;
+              return (
+                <button
+                  key={kind}
+                  type="button"
+                  onClick={() => void pickKind(kind)}
+                  disabled={changingKind || reorderBusy || renaming}
+                  aria-pressed={active}
+                  className={cn(
+                    "rounded-full px-2 py-1 text-[10px] transition-colors disabled:opacity-50",
+                    active
+                      ? "bg-accent-soft font-medium text-accent-text"
+                      : "text-faint hover:text-muted",
+                  )}
+                >
+                  {KIND_LABELS[kind]}
+                </button>
+              );
+            })}
+          </div>
           <button
             type="button"
             onClick={() => onMove(subject.id, -1)}
@@ -418,13 +475,22 @@ export function SettingsClient() {
   const [subjects, setSubjects] = useState<SubjectWithCount[] | null>(null);
   const [goalMinutes, setGoalMinutes] = useState<number | null>(null);
   const [goalInput, setGoalInput] = useState("");
+  const [goalsAndInterests, setGoalsAndInterests] = useState("");
+  const [savedGoalsAndInterests, setSavedGoalsAndInterests] = useState("");
+  const [savingInterests, setSavingInterests] = useState(false);
+  const [interestsError, setInterestsError] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [importResult, setImportResult] = useState<string | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   // Bumped on local edits so an in-flight (re)load from when this page became
   // visible again can't overwrite a newer change with older server data.
   const goalEditVersionRef = useRef(0);
+  const interestsEditVersionRef = useRef(0);
   const subjectsEditVersionRef = useRef(0);
+  const importInputRef = useRef<HTMLInputElement>(null);
 
   const [reorderBusy, setReorderBusy] = useState(false);
   const [reorderError, setReorderError] = useState<string | null>(null);
@@ -456,11 +522,12 @@ export function SettingsClient() {
   useEffect(() => {
     let cancelled = false;
     const goalVersionAtStart = goalEditVersionRef.current;
+    const interestsVersionAtStart = interestsEditVersionRef.current;
     const subjectsVersionAtStart = subjectsEditVersionRef.current;
 
     Promise.all([
       apiRequest<{ subjects: SubjectWithCount[] }>("/api/subjects"),
-      apiRequest<{ dailyGoalMinutes: number }>("/api/settings"),
+      apiRequest<{ dailyGoalMinutes: number; goalsAndInterests?: string }>("/api/settings"),
     ])
       .then(([subjectData, settingsData]) => {
         if (cancelled) return;
@@ -470,6 +537,11 @@ export function SettingsClient() {
         if (goalEditVersionRef.current === goalVersionAtStart) {
           setGoalMinutes(settingsData.dailyGoalMinutes);
           setGoalInput(minutesToHoursInput(settingsData.dailyGoalMinutes));
+        }
+        if (interestsEditVersionRef.current === interestsVersionAtStart) {
+          const text = settingsData.goalsAndInterests ?? "";
+          setGoalsAndInterests(text);
+          setSavedGoalsAndInterests(text);
         }
         setLoadError(null);
       })
@@ -541,6 +613,17 @@ export function SettingsClient() {
     async (id: string, color: string): Promise<MutationResult> => {
       const result = await patchSubject(id, { color });
       if (!result.error) showNotice(`Colour set to ${colorName(color)}.`);
+      return result;
+    },
+    [patchSubject, showNotice],
+  );
+
+  const handleChangeKind = useCallback(
+    async (id: string, kind: SubjectKindValue): Promise<MutationResult> => {
+      const result = await patchSubject(id, { kind });
+      if (!result.error && result.subject) {
+        showNotice(`“${result.subject.name}” marked as ${KIND_LABELS[kind]}.`);
+      }
       return result;
     },
     [patchSubject, showNotice],
@@ -658,6 +741,81 @@ export function SettingsClient() {
       );
     } finally {
       setSavingGoal(false);
+    }
+  }
+
+  async function saveInterests(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (savingInterests) return;
+
+    const trimmed = goalsAndInterests.trim();
+    if (trimmed.length > MAX_GOALS_INTERESTS_LENGTH) {
+      setInterestsError(
+        `Keep goals and interests to ${MAX_GOALS_INTERESTS_LENGTH} characters or fewer.`,
+      );
+      return;
+    }
+
+    interestsEditVersionRef.current += 1;
+    setSavingInterests(true);
+    setInterestsError(null);
+    try {
+      const data = await apiRequest<{ goalsAndInterests: string }>("/api/settings", {
+        method: "PATCH",
+        body: JSON.stringify({ goalsAndInterests: trimmed }),
+      });
+      interestsEditVersionRef.current += 1;
+      const saved = data.goalsAndInterests ?? "";
+      setGoalsAndInterests(saved);
+      setSavedGoalsAndInterests(saved);
+      showNotice("Saved goals and interests for your evening coach.");
+    } catch (error) {
+      setInterestsError(
+        error instanceof Error ? error.message : "Could not save goals and interests.",
+      );
+    } finally {
+      setSavingInterests(false);
+    }
+  }
+
+  async function handleImportFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || importing) return;
+
+    setImporting(true);
+    setImportError(null);
+    setImportResult(null);
+
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as unknown;
+      const res = await apiRequest<{
+        ok: true;
+        counts: {
+          subjectsAdded: number;
+          subjectsSkipped: number;
+          sessionsAdded: number;
+          sessionsSkipped: number;
+          reportsAdded: number;
+          reportsSkipped: number;
+        };
+      }>("/api/import", {
+        method: "POST",
+        body: JSON.stringify(parsed),
+      });
+      const c = res.counts;
+      setImportResult(
+        `Added ${c.subjectsAdded} subject(s), ${c.sessionsAdded} session(s), ${c.reportsAdded} report(s). Skipped ${c.subjectsSkipped + c.sessionsSkipped + c.reportsSkipped} already present.`,
+      );
+      setReloadKey((k) => k + 1);
+      showNotice("Backup imported without overwriting existing data.");
+    } catch (error) {
+      setImportError(
+        error instanceof Error ? error.message : "Could not import that backup file.",
+      );
+    } finally {
+      setImporting(false);
     }
   }
 
@@ -792,6 +950,63 @@ export function SettingsClient() {
 
         <section
           className="mt-10 border-t border-line pt-6"
+          aria-labelledby="interests-heading"
+        >
+          <div className="flex items-center gap-2.5">
+            <Sparkles size={16} strokeWidth={1.8} className="text-accent-text" aria-hidden="true" />
+            <h2 id="interests-heading" className="text-sm text-ink">
+              My goals and interests
+            </h2>
+          </div>
+          <p className="mt-2 max-w-lg text-xs leading-5 text-muted">
+            Used only as input for your evening AI coach notes—never shown publicly or
+            sent with personal account details.
+          </p>
+
+          <form onSubmit={saveInterests} noValidate className="mt-4 max-w-xl">
+            <label htmlFor="goals-interests" className="sr-only">
+              My goals and interests
+            </label>
+            <textarea
+              id="goals-interests"
+              rows={3}
+              maxLength={MAX_GOALS_INTERESTS_LENGTH}
+              value={goalsAndInterests}
+              onChange={(event) => {
+                interestsEditVersionRef.current += 1;
+                setGoalsAndInterests(event.target.value);
+                if (interestsError) setInterestsError(null);
+              }}
+              placeholder="e.g. Preparing for UPSC/DSA, love chess tactics and building small games; keep study blocks focused."
+              disabled={savingInterests}
+              className="w-full rounded-xl border border-line bg-panel px-3.5 py-2.5 text-sm leading-6 text-ink outline-none transition-colors placeholder:text-faint focus:border-accent/60 disabled:opacity-60"
+            />
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-3">
+              <span className="text-[11px] text-faint tabular">
+                {goalsAndInterests.trim().length} / {MAX_GOALS_INTERESTS_LENGTH}
+              </span>
+              <button
+                type="submit"
+                disabled={
+                  savingInterests ||
+                  goalsAndInterests.trim() === savedGoalsAndInterests.trim()
+                }
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-accent px-5 text-xs font-medium text-accent-ink transition-[filter] hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                {savingInterests && <LoaderCircle size={13} className="animate-spin" />}
+                {savingInterests ? "Saving…" : "Save notes"}
+              </button>
+            </div>
+            {interestsError && (
+              <p role="alert" className="mt-2 text-xs leading-5 text-danger">
+                {interestsError}
+              </p>
+            )}
+          </form>
+        </section>
+
+        <section
+          className="mt-10 border-t border-line pt-6"
           aria-labelledby="subjects-heading"
         >
           <div className="flex items-baseline justify-between gap-4">
@@ -827,6 +1042,7 @@ export function SettingsClient() {
                 reorderBusy={reorderBusy}
                 onRename={handleRename}
                 onRecolor={handleRecolor}
+                onChangeKind={handleChangeKind}
                 onSetArchived={handleSetArchived}
                 onMove={(id, direction) => void handleMove(id, direction)}
               />
@@ -861,6 +1077,7 @@ export function SettingsClient() {
                     archived
                     onRename={handleRename}
                     onRecolor={handleRecolor}
+                    onChangeKind={handleChangeKind}
                     onSetArchived={handleSetArchived}
                     onMove={(id, direction) => void handleMove(id, direction)}
                   />
@@ -871,6 +1088,62 @@ export function SettingsClient() {
         </section>
 
         <InstallAppSection />
+
+        <section className="mt-10 border-t border-line pt-6" aria-labelledby="backup-heading">
+          <div className="flex items-baseline justify-between gap-4">
+            <h2 id="backup-heading" className="text-sm text-ink">
+              Data &amp; backups
+            </h2>
+            <span className="text-[10px] uppercase tracking-[0.18em] text-faint">
+              JSON
+            </span>
+          </div>
+          <p className="mt-2 max-w-lg text-xs leading-5 text-muted">
+            Export every subject, session, goal, and daily report as JSON, or import a
+            backup to merge missing rows without overwriting anything you already edited.
+          </p>
+          <div className="mt-4 flex flex-wrap items-center gap-2.5">
+            <a
+              href="/api/export"
+              download
+              className="inline-flex h-10 items-center gap-2 rounded-full border border-line px-4 text-xs text-ink transition-colors hover:border-line-strong"
+            >
+              <Download size={14} strokeWidth={1.8} aria-hidden="true" />
+              Export all data
+            </a>
+            <button
+              type="button"
+              onClick={() => importInputRef.current?.click()}
+              disabled={importing}
+              className="inline-flex h-10 items-center gap-2 rounded-full border border-line px-4 text-xs text-muted transition-colors hover:border-line-strong hover:text-ink disabled:opacity-55"
+            >
+              {importing ? (
+                <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <Upload size={14} strokeWidth={1.8} aria-hidden="true" />
+              )}
+              {importing ? "Importing…" : "Import backup"}
+            </button>
+            <input
+              ref={importInputRef}
+              type="file"
+              accept="application/json,.json"
+              onChange={(event) => void handleImportFile(event)}
+              className="sr-only"
+              aria-label="Import Study Log JSON backup"
+            />
+          </div>
+          {importResult && (
+            <p role="status" className="mt-3 text-xs leading-5 text-success">
+              {importResult}
+            </p>
+          )}
+          {importError && (
+            <p role="alert" className="mt-3 text-xs leading-5 text-danger">
+              {importError}
+            </p>
+          )}
+        </section>
 
         <section className="mt-10 border-t border-line pt-6" aria-labelledby="account-heading">
           <div className="flex items-baseline justify-between gap-4">

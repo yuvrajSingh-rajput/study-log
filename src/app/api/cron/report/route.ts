@@ -3,6 +3,8 @@ import { requireCronAuth } from "@/lib/api-auth";
 import { errorResponseBody } from "@/lib/errors";
 import { runDailyReport } from "@/lib/report-service";
 
+export const maxDuration = 60;
+
 /**
  * Nightly cron (vercel.json: 0 16 * * * = 21:30 IST). Vercel sends the
  * CRON_SECRET as a bearer token. Returns 500 when delivery failed so the run

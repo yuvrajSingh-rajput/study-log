@@ -1,4 +1,9 @@
-import { IST_OFFSET_MS, REPORT_CATCHUP_HOUR_IST, REPORT_STALE_MS } from "@/lib/constants";
+import { IST_OFFSET_MS, REPORT_CATCHUP_HOUR_IST, REPORT_STALE_MS, type SubjectKindValue } from "@/lib/constants";
+import {
+  buildCoachPromptPayload,
+  computeStudyFocusMetrics,
+  type CoachPromptPayload,
+} from "@/lib/coach";
 import { formatGoal } from "@/lib/format";
 import { shiftDayKey } from "@/lib/date";
 import type { ReportStatusValue, ReportSubjectLine } from "@/lib/report-types";
@@ -6,6 +11,8 @@ import {
   billableIntervalsForSession,
   computeDayStats,
   computeStreak,
+  dayLeisureMs,
+  dayNeutralMs,
   dayTotalMs,
   istDayKeyFromMs,
   splitIntervalByIstDay,
@@ -27,6 +34,7 @@ export type ReportSubjectInput = {
   id: string;
   name: string;
   color: string;
+  kind?: SubjectKindValue;
   archived: boolean;
 };
 
@@ -36,6 +44,7 @@ export type ReportSnapshotInput = {
   /** Asia/Kolkata local date, YYYY-MM-DD. */
   reportDate: string;
   goalMinutes: number;
+  goalsAndInterests?: string | null;
   subjects: ReportSubjectInput[];
   sessions: StatSession[];
 };
@@ -43,6 +52,8 @@ export type ReportSnapshotInput = {
 export type ReportSnapshot = {
   reportDate: string;
   totalMinutes: number;
+  leisureMinutes: number;
+  neutralMinutes: number;
   goalMinutes: number;
   goalMet: boolean;
   streak: number;
@@ -52,6 +63,7 @@ export type ReportSnapshot = {
   subjectBreakdown: ReportSubjectLine[];
   needsReview: boolean;
   reviewNote: string | null;
+  coachPayload: CoachPromptPayload;
 };
 
 /**
@@ -143,7 +155,8 @@ function buildSuggestion(args: {
     return `Nothing was logged on this day — one 30-minute session covers ${pct}% of a ${formatGoal(goal)} goal.`;
   }
 
-  const biggest = subjectBreakdown[0];
+  const studyLines = subjectBreakdown.filter((line) => (line.kind ?? "STUDY") === "STUDY");
+  const biggest = studyLines[0];
   const share =
     biggest && totalMs > 0
       ? Math.max(0, Math.min(100, Math.round((biggest.ms / totalMs) * 100)))
@@ -180,25 +193,37 @@ function buildSuggestion(args: {
  * is capped at three hours, exactly like the dashboard.
  */
 export function buildReportSnapshot(input: ReportSnapshotInput): ReportSnapshot {
-  const { nowMs, reportDate, goalMinutes, subjects, sessions } = input;
+  const { nowMs, reportDate, goalMinutes, subjects, sessions, goalsAndInterests } = input;
   const goalMs = goalMinutes * 60_000;
-  const days = computeDayStats(sessions, nowMs);
+  const subjectById = new Map(subjects.map((subject) => [subject.id, subject]));
+  const statSessions: StatSession[] = sessions.map((session) => ({
+    ...session,
+    kind: session.kind ?? subjectById.get(session.subjectId)?.kind ?? "STUDY",
+  }));
+  const days = computeDayStats(statSessions, nowMs);
 
   const day = days.get(reportDate);
   const totalMs = dayTotalMs(days, reportDate);
+  const leisureMs = dayLeisureMs(days, reportDate);
+  const neutralMs = dayNeutralMs(days, reportDate);
   const totalMinutes = Math.floor(totalMs / 60_000);
+  const leisureMinutes = Math.floor(leisureMs / 60_000);
+  const neutralMinutes = Math.floor(neutralMs / 60_000);
   const goalMet = goalMs > 0 && totalMs >= goalMs;
   const streak = computeStreak(days, reportDate, goalMs, shiftDayKey);
 
   // Seven days ending on the report date, inclusive.
-  let weekMs = 0;
+  let weekStudyMs = 0;
+  let weekLeisureMs = 0;
   for (let offset = 6; offset >= 0; offset -= 1) {
-    weekMs += dayTotalMs(days, shiftDayKey(reportDate, -offset));
+    const key = shiftDayKey(reportDate, -offset);
+    weekStudyMs += dayTotalMs(days, key);
+    weekLeisureMs += dayLeisureMs(days, key);
   }
-  const sevenDayAvgMinutes = Math.round(weekMs / 7 / 60_000);
+  const sevenDayAvgMinutes = Math.round(weekStudyMs / 7 / 60_000);
+  const sevenDayLeisureAvgMinutes = Math.round(weekLeisureMs / 7 / 60_000);
   const comparisonMinutes = totalMinutes - sevenDayAvgMinutes;
 
-  const subjectById = new Map(subjects.map((subject) => [subject.id, subject]));
   const subjectBreakdown: ReportSubjectLine[] = day
     ? [...day.subjectMs.entries()]
         .filter(([, ms]) => ms > 0)
@@ -208,6 +233,7 @@ export function buildReportSnapshot(input: ReportSnapshotInput): ReportSnapshot 
             subjectId,
             name: subject?.name ?? "Removed subject",
             color: subject?.color ?? "#94A1B8",
+            kind: subject?.kind ?? "STUDY",
             ms: Math.round(ms),
             archived: subject?.archived ?? false,
           };
@@ -215,7 +241,7 @@ export function buildReportSnapshot(input: ReportSnapshotInput): ReportSnapshot 
         .sort((a, b) => b.ms - a.ms || a.name.localeCompare(b.name))
     : [];
 
-  const needsReview = sessions.some((session) => {
+  const needsReview = statSessions.some((session) => {
     if (!session.needsReview) return false;
     const intervals = billableIntervalsForSession(session, nowMs);
     return intervals.some((interval) =>
@@ -234,9 +260,33 @@ export function buildReportSnapshot(input: ReportSnapshotInput): ReportSnapshot 
     subjectBreakdown,
   });
 
+  const focusMetrics = computeStudyFocusMetrics({
+    reportDate,
+    nowMs,
+    sessions: statSessions,
+  });
+
+  const coachPayload = buildCoachPromptPayload({
+    reportDate,
+    studyMinutes: totalMinutes,
+    leisureMinutes,
+    neutralMinutes,
+    goalMinutes,
+    goalMet,
+    streak,
+    sevenDayStudyAvgMinutes: sevenDayAvgMinutes,
+    sevenDayLeisureAvgMinutes,
+    longestFocusedStretchMinutes: focusMetrics.longestFocusedStretchMinutes,
+    bestTimeOfDay: focusMetrics.bestTimeOfDay,
+    subjectBreakdown,
+    goalsAndInterests: goalsAndInterests ?? null,
+  });
+
   return {
     reportDate,
     totalMinutes,
+    leisureMinutes,
+    neutralMinutes,
     goalMinutes,
     goalMet,
     streak,
@@ -246,5 +296,6 @@ export function buildReportSnapshot(input: ReportSnapshotInput): ReportSnapshot 
     subjectBreakdown,
     needsReview,
     reviewNote: needsReview ? REPORT_REVIEW_NOTE : null,
+    coachPayload,
   };
 }

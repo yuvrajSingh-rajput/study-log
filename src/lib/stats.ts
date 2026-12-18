@@ -1,4 +1,4 @@
-import { FORGOTTEN_SESSION_MS, IST_OFFSET_MS } from "@/lib/constants";
+import { FORGOTTEN_SESSION_MS, IST_OFFSET_MS, type SubjectKindValue } from "@/lib/constants";
 import {
   billableIntervals,
   type Interval,
@@ -8,13 +8,18 @@ import {
 export type StatSession = {
   id: string;
   subjectId: string;
+  /** Defaults to STUDY so existing callers and tests keep working seamlessly. */
+  kind?: SubjectKindValue;
   needsReview: boolean;
   segments: SegmentLike[];
 };
 
 export type DayStat = {
   dayKey: string;
+  /** STUDY milliseconds only (counts toward daily goal, ring, and streak). */
   totalMs: number;
+  leisureMs: number;
+  neutralMs: number;
   subjectMs: Map<string, number>;
 };
 
@@ -72,8 +77,9 @@ export function billableIntervalsForSession(
 }
 
 /**
- * Aggregate study time into Asia/Kolkata days and subjects. Sessions crossing
+ * Aggregate time into Asia/Kolkata days and subjects. Sessions crossing
  * midnight are split; unconfirmed long sessions contribute at most 3 hours.
+ * Only STUDY sessions count toward `day.totalMs` (goal & streak).
  */
 export function computeDayStats(
   sessions: StatSession[],
@@ -83,17 +89,31 @@ export function computeDayStats(
   const days = new Map<string, DayStat>();
 
   for (const session of sessions) {
+    const kind = session.kind ?? "STUDY";
     const intervals = billableIntervalsForSession(session, nowMs, capMs);
 
     for (const interval of intervals) {
       for (const slice of splitIntervalByIstDay(interval.start, interval.end)) {
         let day = days.get(slice.dayKey);
         if (!day) {
-          day = { dayKey: slice.dayKey, totalMs: 0, subjectMs: new Map() };
+          day = {
+            dayKey: slice.dayKey,
+            totalMs: 0,
+            leisureMs: 0,
+            neutralMs: 0,
+            subjectMs: new Map(),
+          };
           days.set(slice.dayKey, day);
         }
 
-        day.totalMs += slice.ms;
+        if (kind === "STUDY") {
+          day.totalMs += slice.ms;
+        } else if (kind === "LEISURE") {
+          day.leisureMs += slice.ms;
+        } else {
+          day.neutralMs += slice.ms;
+        }
+
         day.subjectMs.set(
           session.subjectId,
           (day.subjectMs.get(session.subjectId) ?? 0) + slice.ms,
@@ -107,6 +127,14 @@ export function computeDayStats(
 
 export function dayTotalMs(days: Map<string, DayStat>, dayKey: string): number {
   return days.get(dayKey)?.totalMs ?? 0;
+}
+
+export function dayLeisureMs(days: Map<string, DayStat>, dayKey: string): number {
+  return days.get(dayKey)?.leisureMs ?? 0;
+}
+
+export function dayNeutralMs(days: Map<string, DayStat>, dayKey: string): number {
+  return days.get(dayKey)?.neutralMs ?? 0;
 }
 
 /**

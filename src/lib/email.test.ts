@@ -253,6 +253,41 @@ describe("sendEmail", () => {
     );
   });
 
+  it("sends attachments as base64 in the Resend payload when provided", async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(JSON.stringify({ id: "email_pdf" }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await sendEmail({
+      ...baseInput,
+      attachments: [
+        {
+          filename: "study-log-report-2026-12-18.pdf",
+          content: Buffer.from("%PDF-1.4\n"),
+          contentType: "application/pdf",
+        },
+        {
+          filename: "already-encoded.txt",
+          content: "aGVsbG8=",
+        },
+      ],
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).attachments).toEqual([
+      {
+        filename: "study-log-report-2026-12-18.pdf",
+        content: Buffer.from("%PDF-1.4\n").toString("base64"),
+        content_type: "application/pdf",
+      },
+      {
+        filename: "already-encoded.txt",
+        content: "aGVsbG8=",
+      },
+    ]);
+  });
+
   it("fails when Resend returns no email id", async () => {
     vi.stubGlobal(
       "fetch",

@@ -1,7 +1,10 @@
 import {
   MAX_SUBJECT_NAME,
   SUBJECT_COLOR_VALUES,
+  SUBJECT_KINDS,
   isSubjectColor,
+  isSubjectKind,
+  type SubjectKindValue,
 } from "@/lib/constants";
 
 export function normalizeSubjectName(input: unknown): {
@@ -28,4 +31,13 @@ export function normalizeSubjectColor(input: unknown, fallback?: string): string
   return input.toUpperCase();
 }
 
-export { SUBJECT_COLOR_VALUES };
+export function normalizeSubjectKind(
+  input: unknown,
+  fallback?: SubjectKindValue,
+): SubjectKindValue | null {
+  if (input === undefined && fallback) return fallback;
+  if (!isSubjectKind(input)) return null;
+  return input;
+}
+
+export { SUBJECT_COLOR_VALUES, SUBJECT_KINDS };

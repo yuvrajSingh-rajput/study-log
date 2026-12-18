@@ -1,9 +1,33 @@
+import type { SubjectKindValue } from "@/lib/constants";
+
 export type ReportStatusValue = "SENDING" | "SENT" | "FAILED";
+export type AiCoachStatusValue = "SUCCESS" | "FALLBACK" | "SKIPPED";
+
+export type AiCoachDoInsteadItem = {
+  action: string;
+  why: string;
+  minutes: number;
+};
+
+export type AiCoachTomorrowBlock = {
+  block: string;
+  subject: string;
+  minutes: number;
+};
+
+export type AiCoachAdvice = {
+  headline: string;
+  gap_analysis: string;
+  wasted_time_view: string;
+  do_instead: AiCoachDoInsteadItem[];
+  tomorrow_plan: AiCoachTomorrowBlock[];
+};
 
 export type ReportSubjectLine = {
   subjectId: string;
   name: string;
   color: string;
+  kind?: SubjectKindValue;
   ms: number;
   archived: boolean;
 };
@@ -13,7 +37,10 @@ export type ReportDto = {
   /** Asia/Kolkata local date, YYYY-MM-DD. */
   reportDate: string;
   status: ReportStatusValue;
+  /** STUDY minutes (counts toward goal & streak). */
   totalMinutes: number;
+  leisureMinutes: number;
+  neutralMinutes: number;
   goalMinutes: number;
   goalMet: boolean;
   streak: number;
@@ -22,6 +49,9 @@ export type ReportDto = {
   comparisonMinutes: number;
   suggestion: string;
   subjectBreakdown: ReportSubjectLine[];
+  aiStatus: AiCoachStatusValue | null;
+  aiAdvice: AiCoachAdvice | null;
+  aiModel: string | null;
   needsReview: boolean;
   reviewNote: string | null;
   attemptCount: number;

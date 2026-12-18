@@ -28,6 +28,18 @@ export const LOGIN_MAX_FAILURES = 8;
 
 export const MAX_SUBJECT_NAME = 40;
 export const MAX_NOTE_LENGTH = 280;
+export const MAX_GOALS_INTERESTS_LENGTH = 500;
+
+export const SUBJECT_KINDS = ["STUDY", "LEISURE", "NEUTRAL"] as const;
+export type SubjectKindValue = (typeof SUBJECT_KINDS)[number];
+
+export function isSubjectKind(value: unknown): value is SubjectKindValue {
+  return typeof value === "string" && SUBJECT_KINDS.includes(value as SubjectKindValue);
+}
+
+/** Quieter muted colour used for LEISURE totals/bars on dashboard and reports. */
+export const LEISURE_DISPLAY_COLOR = "#7E8AA2";
+export const NEUTRAL_DISPLAY_COLOR = "#5E6A80";
 
 /** Fixed, theme-safe subject colours. Keep in sync with the settings palette. */
 export const SUBJECT_COLORS = [

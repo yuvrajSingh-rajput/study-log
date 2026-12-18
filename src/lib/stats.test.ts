@@ -3,6 +3,8 @@ import { shiftDayKey } from "@/lib/date";
 import {
   computeDayStats,
   computeStreak,
+  dayLeisureMs,
+  dayNeutralMs,
   dayTotalMs,
   istDayKeyFromMs,
   istDayStartMs,
@@ -150,7 +152,13 @@ describe("computeStreak", () => {
     return new Map(
       Object.entries(entries).map(([key, ms]) => [
         key,
-        { dayKey: key, totalMs: ms, subjectMs: new Map<string, number>() },
+        {
+          dayKey: key,
+          totalMs: ms,
+          leisureMs: 0,
+          neutralMs: 0,
+          subjectMs: new Map<string, number>(),
+        },
       ]),
     );
   }
@@ -203,5 +211,56 @@ describe("computeStreak", () => {
   it("is zero for a non-positive goal", () => {
     const days = daysWithTotals({ "2026-12-18": GOAL_MS });
     expect(computeStreak(days, "2026-12-18", 0, shiftDayKey)).toBe(0);
+  });
+});
+
+describe("subject kind isolation", () => {
+  it("excludes LEISURE and NEUTRAL sessions from totalMs while keeping them in subjectMs and kind totals", () => {
+    const now = utc("2026-12-18T18:00:00.000Z");
+    const sessions: StatSession[] = [
+      {
+        id: "study-1",
+        subjectId: "dsa",
+        kind: "STUDY",
+        needsReview: false,
+        segments: [
+          {
+            startedAt: utc("2026-12-18T05:00:00.000Z"),
+            endedAt: utc("2026-12-18T08:00:00.000Z"),
+          },
+        ],
+      },
+      {
+        id: "leisure-1",
+        subjectId: "chess",
+        kind: "LEISURE",
+        needsReview: false,
+        segments: [
+          {
+            startedAt: utc("2026-12-18T09:00:00.000Z"),
+            endedAt: utc("2026-12-18T12:00:00.000Z"),
+          },
+        ],
+      },
+      {
+        id: "neutral-1",
+        subjectId: "meal",
+        kind: "NEUTRAL",
+        needsReview: false,
+        segments: [
+          {
+            startedAt: utc("2026-12-18T13:00:00.000Z"),
+            endedAt: utc("2026-12-18T13:45:00.000Z"),
+          },
+        ],
+      },
+    ];
+
+    const days = computeDayStats(sessions, now);
+    expect(dayTotalMs(days, "2026-12-18")).toBe(3 * HOUR);
+    expect(dayLeisureMs(days, "2026-12-18")).toBe(3 * HOUR);
+    expect(dayNeutralMs(days, "2026-12-18")).toBe(45 * MIN);
+    expect(days.get("2026-12-18")?.subjectMs.get("chess")).toBe(3 * HOUR);
+    expect(computeStreak(days, "2026-12-18", GOAL_MS, shiftDayKey)).toBe(0);
   });
 });

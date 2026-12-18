@@ -2,7 +2,7 @@ import { Prisma, type Subject } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { SUBJECT_COLORS } from "@/lib/constants";
 import { ApiError } from "@/lib/errors";
-import { normalizeSubjectColor, normalizeSubjectName } from "@/lib/subject-validation";
+import { normalizeSubjectColor, normalizeSubjectKind, normalizeSubjectName } from "@/lib/subject-validation";
 import { mapSubject } from "@/lib/timer-service";
 import type { SubjectDto } from "@/lib/timer-types";
 
@@ -65,6 +65,13 @@ export async function createSubject(input: unknown): Promise<SubjectDto> {
     });
   }
 
+  const kind = normalizeSubjectKind(payload.kind === undefined ? "STUDY" : payload.kind);
+  if (!kind) {
+    throw new ApiError(400, "Choose Study, Leisure, or Neutral.", "invalid_kind", {
+      fields: { kind: "Choose Study, Leisure, or Neutral." },
+    });
+  }
+
   const duplicate = await findDuplicateByName(name);
   if (duplicate) throw duplicateError(duplicate);
 
@@ -75,6 +82,7 @@ export async function createSubject(input: unknown): Promise<SubjectDto> {
       data: {
         name,
         color,
+        kind,
         sortOrder: (last._max.sortOrder ?? -1) + 1,
       },
     });
@@ -123,6 +131,17 @@ export async function updateSubject(id: string, input: unknown): Promise<Subject
     nextArchived = payload.archived;
   }
 
+  let nextKind = existing.kind;
+  if (payload.kind !== undefined) {
+    const parsedKind = normalizeSubjectKind(payload.kind);
+    if (!parsedKind) {
+      throw new ApiError(400, "Choose Study, Leisure, or Neutral.", "invalid_kind", {
+        fields: { kind: "Choose Study, Leisure, or Neutral." },
+      });
+    }
+    nextKind = parsedKind;
+  }
+
   if (nextName.toLowerCase() !== existing.name.toLowerCase() || payload.name !== undefined) {
     const duplicate = await findDuplicateByName(nextName, id);
     if (duplicate) throw duplicateError(duplicate);
@@ -168,6 +187,7 @@ export async function updateSubject(id: string, input: unknown): Promise<Subject
       data: {
         name: nextName,
         color: nextColor,
+        kind: nextKind,
         archived: nextArchived,
         ...(restoredSortOrder !== undefined ? { sortOrder: restoredSortOrder } : {}),
       },

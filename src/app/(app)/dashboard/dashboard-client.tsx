@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StudyHeatmap } from "@/components/dashboard/heatmap";
 import { apiRequest } from "@/lib/client-api";
 import { cn } from "@/lib/cn";
+import { LEISURE_DISPLAY_COLOR, NEUTRAL_DISPLAY_COLOR } from "@/lib/constants";
 import { liveDeltaMs, liveStreak } from "@/lib/dashboard";
 import type {
   DashboardData,
@@ -207,12 +208,23 @@ export function DashboardClient() {
     [data],
   );
 
+  const activeSubject = active ? subjectMap.get(active.subjectId) ?? null : null;
+  const activeKind = activeSubject?.kind ?? "STUDY";
+  const studyDelta = activeKind === "STUDY" ? delta : 0;
+  const leisureDelta = activeKind === "LEISURE" ? delta : 0;
+
   const last7 = useMemo(() => {
     if (!data) return [];
     return data.last7.map((day, index) =>
-      index === data.last7.length - 1 ? { ...day, ms: day.ms + delta } : day,
+      index === data.last7.length - 1
+        ? {
+            ...day,
+            ms: day.ms + studyDelta,
+            leisureMs: (day.leisureMs ?? 0) + leisureDelta,
+          }
+        : day,
     );
-  }, [data, delta]);
+  }, [data, studyDelta, leisureDelta]);
 
   if (!data) {
     if (loadError) {
@@ -244,15 +256,14 @@ export function DashboardClient() {
   }
 
   const todayKey = data.today.dayKey;
-  const todayTotal = data.today.totalMs + delta;
+  const todayTotal = data.today.totalMs + studyDelta;
+  const todayLeisure = data.today.leisureMs + leisureDelta;
   const todayMet = goalMs > 0 && todayTotal >= goalMs;
   const remainingMs = Math.max(0, goalMs - todayTotal);
   const overMs = Math.max(0, todayTotal - goalMs);
   const todayPct =
     goalMs > 0 ? Math.min(100, Math.round((todayTotal / goalMs) * 100)) : 0;
   const streak = liveStreak(data.streakBase, todayTotal, goalMs);
-
-  const activeSubject = active ? subjectMap.get(active.subjectId) ?? null : null;
 
   const header = (
     <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
@@ -407,6 +418,11 @@ export function DashboardClient() {
                   : "Goal reached · right on target"
                 : `${todayPct}% of your ${formatGoal(data.goalMinutes)} goal · ${formatGoal(Math.ceil(remainingMs / 60_000))} to go`}
             </p>
+            {todayLeisure > 0 && (
+              <p className="mt-1.5 text-xs text-faint">
+                Leisure · <span className="tabular">{formatDuration(todayLeisure)}</span> today (tracked separately)
+              </p>
+            )}
           </div>
 
           <div className="flex items-center gap-3">
@@ -541,7 +557,13 @@ export function DashboardClient() {
           <ul className="mt-7 space-y-5">
             {splitRows.map((row) => {
               const subject = subjectMap.get(row.subjectId);
-              const color = subject?.color ?? "var(--faint)";
+              const kind = subject?.kind ?? "STUDY";
+              const color =
+                kind === "LEISURE"
+                  ? LEISURE_DISPLAY_COLOR
+                  : kind === "NEUTRAL"
+                    ? NEUTRAL_DISPLAY_COLOR
+                    : (subject?.color ?? "var(--faint)");
               const share = splitTotal > 0 ? (row.ms / splitTotal) * 100 : 0;
 
               return (
@@ -553,9 +575,19 @@ export function DashboardClient() {
                         style={{ backgroundColor: color }}
                         aria-hidden="true"
                       />
-                      <span className="truncate text-[15px] text-ink">
+                      <span
+                        className={cn(
+                          "truncate text-[15px]",
+                          kind === "STUDY" ? "text-ink" : "text-muted",
+                        )}
+                      >
                         {subject?.name ?? "Removed subject"}
                       </span>
+                      {kind !== "STUDY" && (
+                        <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 text-[9px] uppercase tracking-[0.14em] text-faint">
+                          {kind === "LEISURE" ? "Leisure" : "Neutral"}
+                        </span>
+                      )}
                       {subject?.archived && (
                         <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 text-[9px] uppercase tracking-[0.14em] text-faint">
                           Archived

@@ -40,6 +40,7 @@ export function mapSubject(subject: Subject): SubjectDto {
     id: subject.id,
     name: subject.name,
     color: subject.color,
+    kind: subject.kind,
     sortOrder: subject.sortOrder,
     archived: subject.archived,
   };
@@ -150,9 +151,11 @@ export async function buildTimerState(nowMs = Date.now()): Promise<TimerState> {
       }),
     ]);
 
+  const kindBySubjectId = new Map(subjects.map((subject) => [subject.id, subject.kind]));
   const statInput = statSessions.map((session) => ({
     id: session.id,
     subjectId: session.subjectId,
+    kind: kindBySubjectId.get(session.subjectId) ?? "STUDY",
     needsReview: session.needsReview && !session.reviewedAt,
     segments: session.segments,
   }));
@@ -180,11 +183,14 @@ export async function buildTimerState(nowMs = Date.now()): Promise<TimerState> {
     today: {
       dayKey: todayKey,
       totalMs: Math.round(todayStats?.totalMs ?? 0),
+      leisureMs: Math.round(todayStats?.leisureMs ?? 0),
+      neutralMs: Math.round(todayStats?.neutralMs ?? 0),
       subjectMs,
     },
     days: recentKeys.map((key) => ({
       key,
       ms: Math.round(days.get(key)?.totalMs ?? 0),
+      leisureMs: Math.round(days.get(key)?.leisureMs ?? 0),
     })),
     streak: computeStreak(days, todayKey, goalMinutes * 60_000, shiftDayKey),
   };

@@ -1,12 +1,18 @@
 import { ArrowUpRight, Flame } from "lucide-react";
 import Link from "next/link";
 import { cn } from "@/lib/cn";
+import {
+  LEISURE_DISPLAY_COLOR,
+  NEUTRAL_DISPLAY_COLOR,
+  type SubjectKindValue,
+} from "@/lib/constants";
 import { formatDuration, formatGoal } from "@/lib/format";
 
 export type SubjectTotal = {
   id: string;
   name: string;
   color: string;
+  kind?: SubjectKindValue;
   ms: number;
 };
 
@@ -20,12 +26,20 @@ export type DayTotal = {
 type TodayLedgerProps = {
   goalMinutes: number;
   totalMs: number;
+  leisureMs?: number;
   subjects: SubjectTotal[];
   days: DayTotal[];
   streak: number;
 };
 
-export function TodayLedger({ goalMinutes, totalMs, subjects, days, streak }: TodayLedgerProps) {
+export function TodayLedger({
+  goalMinutes,
+  totalMs,
+  leisureMs = 0,
+  subjects,
+  days,
+  streak,
+}: TodayLedgerProps) {
   const goalMs = goalMinutes * 60_000;
   const goalMet = totalMs >= goalMs;
   const remaining = Math.max(0, goalMs - totalMs);
@@ -55,6 +69,11 @@ export function TodayLedger({ goalMinutes, totalMs, subjects, days, streak }: To
                 : "Goal met · right on target"
               : remainingLabel}
           </p>
+          {leisureMs > 0 && (
+            <p className="mt-1 text-[11px] text-faint">
+              Leisure · <span className="tabular">{formatDuration(leisureMs)}</span>
+            </p>
+          )}
         </div>
 
         <Link
@@ -85,7 +104,15 @@ export function TodayLedger({ goalMinutes, totalMs, subjects, days, streak }: To
         ) : (
           <ul className="mt-4 space-y-3.5">
             {activeSubjects.map((subject) => {
-              const share = totalMs > 0 ? (subject.ms / totalMs) * 100 : 0;
+              const allSubjectTotal = activeSubjects.reduce((sum, s) => sum + s.ms, 0);
+              const share = allSubjectTotal > 0 ? (subject.ms / allSubjectTotal) * 100 : 0;
+              const kind = subject.kind ?? "STUDY";
+              const barColor =
+                kind === "LEISURE"
+                  ? LEISURE_DISPLAY_COLOR
+                  : kind === "NEUTRAL"
+                    ? NEUTRAL_DISPLAY_COLOR
+                    : subject.color;
 
               return (
                 <li key={subject.id}>
@@ -93,10 +120,22 @@ export function TodayLedger({ goalMinutes, totalMs, subjects, days, streak }: To
                     <span className="flex min-w-0 items-center gap-2">
                       <span
                         className="size-1.5 shrink-0 rounded-full"
-                        style={{ backgroundColor: subject.color }}
+                        style={{ backgroundColor: barColor }}
                         aria-hidden="true"
                       />
-                      <span className="truncate text-ink">{subject.name}</span>
+                      <span
+                        className={cn(
+                          "truncate",
+                          kind === "STUDY" ? "text-ink" : "text-muted",
+                        )}
+                      >
+                        {subject.name}
+                      </span>
+                      {kind !== "STUDY" && (
+                        <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 text-[9px] uppercase tracking-[0.12em] text-faint">
+                          {kind === "LEISURE" ? "Leisure" : "Neutral"}
+                        </span>
+                      )}
                     </span>
                     <span className="shrink-0 text-xs text-muted tabular">
                       {formatDuration(subject.ms)}
@@ -105,7 +144,7 @@ export function TodayLedger({ goalMinutes, totalMs, subjects, days, streak }: To
                   <div className="mt-2 h-1 overflow-hidden rounded-full bg-bg-raised">
                     <div
                       className="h-full rounded-full transition-[width] duration-500 ease-out"
-                      style={{ width: `${share}%`, backgroundColor: subject.color }}
+                      style={{ width: `${share}%`, backgroundColor: barColor }}
                     />
                   </div>
                 </li>

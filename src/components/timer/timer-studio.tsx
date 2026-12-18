@@ -231,19 +231,6 @@ export function TimerStudio() {
         )
       : 0;
   const liveDelta = Math.max(0, liveBillable - snapshotBillable);
-  const todayTotal = (state?.today.totalMs ?? 0) + liveDelta;
-  const goalMet = Boolean(state) && todayTotal >= goalMs;
-  const serverGoalMet = Boolean(state) && state!.today.totalMs >= goalMs;
-  const streak = state
-    ? goalMet && !serverGoalMet
-      ? state.streak + 1
-      : state.streak
-    : 0;
-  const remainingMs = Math.max(0, goalMs - todayTotal);
-  const remainingLabel = `${formatGoal(Math.ceil(remainingMs / 60_000))} to goal`;
-  const overMs = Math.max(0, todayTotal - goalMs);
-  const percent = formatPercent(todayTotal, goalMs);
-
   const activeSubjects = subjects.filter((subject) => !subject.archived);
   const fallbackSubjectId = activeSubjects[0]?.id ?? subjects[0]?.id ?? null;
   const pickerValue = active
@@ -260,10 +247,29 @@ export function TimerStudio() {
     ? (subjects.find((subject) => subject.id === active.subjectId) ?? selectedSubject)
     : selectedSubject;
 
+  const activeKind = activeSubject?.kind ?? "STUDY";
+  const studyLiveDelta = activeKind === "STUDY" ? liveDelta : 0;
+  const leisureLiveDelta = activeKind === "LEISURE" ? liveDelta : 0;
+
+  const todayTotal = (state?.today.totalMs ?? 0) + studyLiveDelta;
+  const todayLeisure = (state?.today.leisureMs ?? 0) + leisureLiveDelta;
+  const goalMet = Boolean(state) && todayTotal >= goalMs;
+  const serverGoalMet = Boolean(state) && state!.today.totalMs >= goalMs;
+  const streak = state
+    ? goalMet && !serverGoalMet
+      ? state.streak + 1
+      : state.streak
+    : 0;
+  const remainingMs = Math.max(0, goalMs - todayTotal);
+  const remainingLabel = `${formatGoal(Math.ceil(remainingMs / 60_000))} to goal`;
+  const overMs = Math.max(0, todayTotal - goalMs);
+  const percent = formatPercent(todayTotal, goalMs);
+
   const subjectTotals: SubjectTotal[] = subjects.map((subject) => ({
     id: subject.id,
     name: subject.name,
     color: subject.color,
+    kind: subject.kind,
     ms:
       (state?.today.subjectMs[subject.id] ?? 0) +
       (active?.subjectId === subject.id ? liveDelta : 0),
@@ -276,7 +282,7 @@ export function TimerStudio() {
         ms:
           day.ms +
           (day.key === state.today.dayKey && state.days[state.days.length - 1]?.key === day.key
-            ? liveDelta
+            ? studyLiveDelta
             : 0),
         isToday: day.key === state.today.dayKey,
       }))
@@ -500,7 +506,7 @@ export function TimerStudio() {
 
   const statusEyebrow = active
     ? running
-      ? `Studying · ${activeSubject?.name ?? "Session"}`
+      ? `${activeKind === "LEISURE" ? "Leisure" : activeKind === "NEUTRAL" ? "Break" : "Studying"} · ${activeSubject?.name ?? "Session"}`
       : `Paused · ${activeSubject?.name ?? "Session"}`
     : goalMet
       ? "Goal reached"
@@ -789,6 +795,7 @@ export function TimerStudio() {
         <TodayLedger
           goalMinutes={goalMinutes}
           totalMs={todayTotal}
+          leisureMs={todayLeisure}
           subjects={subjectTotals}
           days={days}
           streak={streak}

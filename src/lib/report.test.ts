@@ -182,8 +182,22 @@ describe("buildReportSnapshot", () => {
     // Day 18, 17 and 16 met the goal; day 15 was empty.
     expect(snapshot.streak).toBe(3);
     expect(snapshot.subjectBreakdown).toEqual([
-      { subjectId: "reading", name: "Reading", color: "#7FB3C8", ms: 190 * MIN, archived: false },
-      { subjectId: "physics", name: "Physics", color: "#F5C451", ms: 120 * MIN, archived: false },
+      {
+        subjectId: "reading",
+        name: "Reading",
+        color: "#7FB3C8",
+        kind: "STUDY",
+        ms: 190 * MIN,
+        archived: false,
+      },
+      {
+        subjectId: "physics",
+        name: "Physics",
+        color: "#F5C451",
+        kind: "STUDY",
+        ms: 120 * MIN,
+        archived: false,
+      },
     ]);
     expect(snapshot.needsReview).toBe(false);
     expect(snapshot.reviewNote).toBeNull();
@@ -400,16 +414,63 @@ describe("buildReportSnapshot", () => {
     expect(snapshot.totalMinutes).toBe(300);
     expect(snapshot.goalMet).toBe(true);
     expect(snapshot.subjectBreakdown).toEqual([
-      { subjectId: "alpha", name: "Alpha", color: "#A9B8D4", ms: 100 * MIN, archived: true },
-      { subjectId: "beta", name: "Beta", color: "#B9A9C9", ms: 100 * MIN, archived: false },
+      {
+        subjectId: "alpha",
+        name: "Alpha",
+        color: "#A9B8D4",
+        kind: "STUDY",
+        ms: 100 * MIN,
+        archived: true,
+      },
+      {
+        subjectId: "beta",
+        name: "Beta",
+        color: "#B9A9C9",
+        kind: "STUDY",
+        ms: 100 * MIN,
+        archived: false,
+      },
       {
         subjectId: "ghost",
         name: "Removed subject",
         color: "#94A1B8",
+        kind: "STUDY",
         ms: 100 * MIN,
         archived: false,
       },
     ]);
     expect(snapshot.suggestion).toMatch(/^Goal met right on target — Alpha led with 33% of the day/);
+  });
+
+  it("tracks LEISURE and NEUTRAL separately without counting them toward STUDY goal or streak", () => {
+    const subjects: ReportSubjectInput[] = [
+      { id: "dsa", name: "DSA", color: "#F5C451", kind: "STUDY", archived: false },
+      { id: "chess", name: "Chess", color: "#A9B8D4", kind: "LEISURE", archived: false },
+      { id: "lunch", name: "Lunch", color: "#9CB8A8", kind: "NEUTRAL", archived: false },
+    ];
+    const sessions: StatSession[] = [
+      { ...timed("s1", "dsa", "2026-12-18", "09:00", 180 * MIN), kind: "STUDY" },
+      { ...timed("s2", "chess", "2026-12-18", "14:00", 150 * MIN), kind: "LEISURE" },
+      { ...timed("s3", "lunch", "2026-12-18", "13:00", 30 * MIN), kind: "NEUTRAL" },
+    ];
+
+    const snapshot = buildReportSnapshot({
+      nowMs: ist("2026-12-18"),
+      reportDate: "2026-12-18",
+      goalMinutes: 300,
+      subjects,
+      sessions,
+    });
+
+    expect(snapshot.totalMinutes).toBe(180);
+    expect(snapshot.leisureMinutes).toBe(150);
+    expect(snapshot.neutralMinutes).toBe(30);
+    expect(snapshot.goalMet).toBe(false);
+    expect(snapshot.streak).toBe(0);
+    expect(snapshot.subjectBreakdown.map((line) => [line.name, line.kind])).toEqual([
+      ["DSA", "STUDY"],
+      ["Chess", "LEISURE"],
+      ["Lunch", "NEUTRAL"],
+    ]);
   });
 });

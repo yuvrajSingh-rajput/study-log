@@ -1,10 +1,19 @@
 "use client";
 
-import { Check, ChevronDown, LoaderCircle, Send } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  Download,
+  ExternalLink,
+  LoaderCircle,
+  Printer,
+  Send,
+} from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiRequest, ApiClientError } from "@/lib/client-api";
 import { cn } from "@/lib/cn";
+import { LEISURE_DISPLAY_COLOR, NEUTRAL_DISPLAY_COLOR } from "@/lib/constants";
 import { formatDayKey, formatDayKeyLong, formatIstTime } from "@/lib/date";
 import { formatDuration, formatGoal } from "@/lib/format";
 import {
@@ -480,6 +489,9 @@ export function ReportsClient() {
                         ? `${report.streak}-day streak`
                         : "No streak"}{" "}
                       · {comparisonLabel(report.comparisonMinutes)} vs 7-day avg
+                      {report.leisureMinutes > 0
+                        ? ` · ${formatGoal(report.leisureMinutes)} leisure`
+                        : ""}
                     </span>
                   </span>
 
@@ -519,16 +531,23 @@ export function ReportsClient() {
                 hidden={!open}
                 className="space-y-6 pb-8 sm:pl-[4.75rem]"
               >
-                {/* Goal */}
+                {/* Goal & actions */}
                 <div>
-                  <p
-                    className={cn(
-                      "text-sm leading-6",
-                      report.goalMet ? "text-accent-text" : "text-muted",
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <p
+                      className={cn(
+                        "text-sm leading-6",
+                        report.goalMet ? "text-accent-text" : "text-muted",
+                      )}
+                    >
+                      {reportGoalCopy(report.totalMinutes, report.goalMinutes)}
+                    </p>
+                    {report.leisureMinutes > 0 && (
+                      <span className="text-xs text-muted tabular">
+                        Leisure · {formatGoal(report.leisureMinutes)}
+                      </span>
                     )}
-                  >
-                    {reportGoalCopy(report.totalMinutes, report.goalMinutes)}
-                  </p>
+                  </div>
                   <div
                     className="mt-3 h-2 overflow-hidden rounded-full bg-bg-raised"
                     aria-hidden="true"
@@ -547,6 +566,30 @@ export function ReportsClient() {
                       {goalPctLabel}
                     </span>
                     <span>Goal {formatGoal(report.goalMinutes)}</span>
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap items-center gap-2">
+                    <Link
+                      href={`/reports/${encodeURIComponent(report.reportDate)}`}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line px-3 text-xs text-ink transition-colors hover:border-line-strong"
+                    >
+                      <ExternalLink size={12} aria-hidden="true" />
+                      <span>Open report</span>
+                    </Link>
+                    <a
+                      href={`/api/reports/${encodeURIComponent(report.reportDate)}/pdf`}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line px-3 text-xs text-muted transition-colors hover:border-line-strong hover:text-ink"
+                    >
+                      <Download size={12} aria-hidden="true" />
+                      <span>Download PDF</span>
+                    </a>
+                    <a
+                      href={`/api/reports/${encodeURIComponent(report.reportDate)}/pdf?theme=print`}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line px-3 text-xs text-muted transition-colors hover:border-line-strong hover:text-ink"
+                    >
+                      <Printer size={12} aria-hidden="true" />
+                      <span>Print PDF</span>
+                    </a>
                   </div>
                 </div>
 
@@ -610,6 +653,13 @@ export function ReportsClient() {
                   ) : (
                     <ul className="mt-4 space-y-4">
                       {report.subjectBreakdown.map((line) => {
+                        const kind = line.kind ?? "STUDY";
+                        const barColor =
+                          kind === "LEISURE"
+                            ? LEISURE_DISPLAY_COLOR
+                            : kind === "NEUTRAL"
+                              ? NEUTRAL_DISPLAY_COLOR
+                              : line.color;
                         const share = shareOf(line.ms, subjectTotalMs);
                         return (
                           <li key={line.subjectId}>
@@ -617,12 +667,22 @@ export function ReportsClient() {
                               <span className="flex min-w-0 items-center gap-2.5">
                                 <span
                                   className="size-2 shrink-0 rounded-full"
-                                  style={{ backgroundColor: line.color }}
+                                  style={{ backgroundColor: barColor }}
                                   aria-hidden="true"
                                 />
-                                <span className="truncate text-sm text-ink">
+                                <span
+                                  className={cn(
+                                    "truncate text-sm",
+                                    kind === "STUDY" ? "text-ink" : "text-muted",
+                                  )}
+                                >
                                   {line.name}
                                 </span>
+                                {kind !== "STUDY" && (
+                                  <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 text-[9px] uppercase tracking-[0.14em] text-faint">
+                                    {kind === "LEISURE" ? "Leisure" : "Neutral"}
+                                  </span>
+                                )}
                                 {line.archived && (
                                   <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 text-[9px] uppercase tracking-[0.14em] text-faint">
                                     Archived
@@ -642,7 +702,7 @@ export function ReportsClient() {
                                 style={{
                                   width: `${share}%`,
                                   minWidth: line.ms > 0 ? 6 : 0,
-                                  backgroundColor: line.color,
+                                  backgroundColor: barColor,
                                 }}
                               />
                             </div>
@@ -653,18 +713,73 @@ export function ReportsClient() {
                   )}
                 </div>
 
-                {/* One note */}
-                <div>
-                  <div className="border-l-2 border-accent bg-bg-raised/60 py-3 pl-4 pr-4">
-                    <p className="text-[10px] uppercase tracking-[0.2em] text-accent-text">
-                      One note
-                    </p>
-                    <p className="mt-1.5 text-sm leading-6 text-ink">
-                      {report.suggestion}
-                    </p>
-                  </div>
+                {/* Coach's notes & fallback */}
+                <div className="space-y-3">
+                  {report.aiAdvice ? (
+                    <div className="border-l-2 border-accent bg-bg-raised/60 py-3.5 pl-4 pr-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-[10px] uppercase tracking-[0.2em] text-accent-text">
+                          Coach&apos;s notes
+                        </p>
+                        <Link
+                          href={`/reports/${encodeURIComponent(report.reportDate)}`}
+                          className="text-[11px] text-muted underline-offset-4 hover:text-ink hover:underline"
+                        >
+                          Full coaching plan
+                        </Link>
+                      </div>
+                      <p className="mt-1.5 font-display text-base leading-snug text-ink">
+                        {report.aiAdvice.headline}
+                      </p>
+                      <p className="mt-1.5 text-sm leading-6 text-muted">
+                        {report.aiAdvice.gap_analysis}
+                      </p>
+                      <p className="mt-1.5 text-sm leading-6 text-muted">
+                        {report.aiAdvice.wasted_time_view}
+                      </p>
+                      {report.aiAdvice.do_instead.length > 0 && (
+                        <ul className="mt-3 space-y-1.5 border-t border-line pt-2.5">
+                          {report.aiAdvice.do_instead.map((item, idx) => (
+                            <li
+                              key={idx}
+                              className="flex items-baseline justify-between gap-3 text-xs leading-5 text-ink"
+                            >
+                              <span>
+                                <strong className="font-medium">{item.action}</strong>{" "}
+                                <span className="text-muted">— {item.why}</span>
+                              </span>
+                              <span className="shrink-0 text-accent-text tabular">
+                                {item.minutes}m
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  ) : (
+                    <>
+                      <div className="border-l-2 border-accent bg-bg-raised/60 py-3 pl-4 pr-4">
+                        <p className="text-[10px] uppercase tracking-[0.2em] text-accent-text">
+                          One note
+                        </p>
+                        <p className="mt-1.5 text-sm leading-6 text-ink">
+                          {report.suggestion}
+                        </p>
+                      </div>
+                      <div className="border-l-2 border-line bg-bg-raised/40 py-2.5 pl-4 pr-4">
+                        <p className="text-[10px] uppercase tracking-[0.2em] text-faint">
+                          Coach&apos;s notes
+                        </p>
+                        <p className="mt-1 text-xs leading-5 text-muted">
+                          {report.aiStatus === "FALLBACK"
+                            ? "AI coach was unavailable for this run; showing rule-based note above."
+                            : "Not available for this date."}
+                        </p>
+                      </div>
+                    </>
+                  )}
                   {report.needsReview && report.reviewNote && (
-                    <p className="mt-3 text-xs leading-5 text-muted">
+                    <p className="text-xs leading-5 text-muted">
                       {report.reviewNote}
                     </p>
                   )}

@@ -1,7 +1,10 @@
+import type { SubjectKindValue } from "@/lib/constants";
+
 export type SubjectDto = {
   id: string;
   name: string;
   color: string;
+  kind: SubjectKindValue;
   sortOrder: number;
   archived: boolean;
   sessionCount?: number;
@@ -36,6 +39,7 @@ export type PendingReviewDto = {
 export type DayTotalDto = {
   key: string;
   ms: number;
+  leisureMs?: number;
 };
 
 export type TimerState = {
@@ -47,6 +51,8 @@ export type TimerState = {
   today: {
     dayKey: string;
     totalMs: number;
+    leisureMs: number;
+    neutralMs: number;
     subjectMs: Record<string, number>;
   };
   days: DayTotalDto[];
@@ -62,7 +68,7 @@ export type TimerActionResponse = {
 export type ManualSessionDto = {
   id: string;
   subjectId: string;
-  subject: { id: string; name: string; color: string; archived: boolean };
+  subject: { id: string; name: string; color: string; kind: SubjectKindValue; archived: boolean };
   status: "RUNNING" | "PAUSED" | "COMPLETED";
   source: "TIMER" | "MANUAL";
   startedAt: number;

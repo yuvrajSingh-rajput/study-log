@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { Wordmark } from "@/components/layout/wordmark";
@@ -27,13 +27,17 @@ function isActive(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-function NavItems({ mobile = false }: { mobile?: boolean }) {
-  const pathname = usePathname();
-
+function NavLinks({
+  mobile = false,
+  pathname,
+}: {
+  mobile?: boolean;
+  pathname: string | null;
+}) {
   return (
     <>
       {navigation.map((item) => {
-        const active = isActive(pathname, item.href);
+        const active = pathname !== null && isActive(pathname, item.href);
         const Icon = item.icon;
 
         if (mobile) {
@@ -86,6 +90,11 @@ function NavItems({ mobile = false }: { mobile?: boolean }) {
   );
 }
 
+function NavItems({ mobile = false }: { mobile?: boolean }) {
+  const pathname = usePathname();
+  return <NavLinks mobile={mobile} pathname={pathname} />;
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-dvh">
@@ -108,7 +117,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <nav aria-label="Primary" className="flex-1 px-3">
           <ul className="space-y-1">
-            <NavItems />
+            <Suspense fallback={<NavLinks pathname={null} />}>
+              <NavItems />
+            </Suspense>
           </ul>
         </nav>
 
@@ -140,7 +151,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line bg-panel lg:hidden"
       >
         <ul className="grid h-[60px] grid-cols-5">
-          <NavItems mobile />
+          <Suspense fallback={<NavLinks mobile pathname={null} />}>
+            <NavItems mobile />
+          </Suspense>
         </ul>
       </nav>
     </div>

@@ -5,7 +5,7 @@ import { describeSessionDuration } from "@/lib/timer-service";
 import type { ManualSessionDto, SessionsResponse } from "@/lib/timer-types";
 
 const sessionInclude = {
-  subject: { select: { id: true, name: true, color: true, archived: true } },
+  subject: { select: { id: true, name: true, color: true, kind: true, archived: true } },
   segments: { orderBy: { startedAt: "asc" as const } },
 };
 
@@ -100,7 +100,7 @@ function mapSession(
     note: string | null;
     needsReview: boolean;
     reviewedAt: Date | null;
-    subject: { id: string; name: string; color: string; archived: boolean };
+    subject: { id: string; name: string; color: string; kind: "STUDY" | "LEISURE" | "NEUTRAL"; archived: boolean };
     segments: { id: string; startedAt: Date; endedAt: Date | null }[];
   },
   nowMs: number,

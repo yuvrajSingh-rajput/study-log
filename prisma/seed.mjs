@@ -2,46 +2,63 @@ import { PrismaClient } from "@prisma/client";
 
 const prisma = new PrismaClient();
 
-const subjects = [
-  { name: "General", color: "#F5C451", sortOrder: 0 },
-  { name: "Reading", color: "#A9B8D4", sortOrder: 1 },
-  { name: "Practice", color: "#B9A9C9", sortOrder: 2 },
-  { name: "Revision", color: "#9CB8A8", sortOrder: 3 },
+export const DEFAULT_SUBJECTS = [
+  { name: "General", color: "#F5C451", kind: "STUDY", sortOrder: 0 },
+  { name: "Reading", color: "#A9B8D4", kind: "STUDY", sortOrder: 1 },
+  { name: "Practice", color: "#B9A9C9", kind: "STUDY", sortOrder: 2 },
+  { name: "Revision", color: "#9CB8A8", kind: "STUDY", sortOrder: 3 },
+  { name: "Chess", color: "#7FB3C8", kind: "LEISURE", sortOrder: 4 },
+  { name: "Games", color: "#E89A7A", kind: "LEISURE", sortOrder: 5 },
 ];
 
-async function main() {
-  for (const subject of subjects) {
-    const existing = await prisma.subject.findFirst({
+/**
+ * Idempotent seed: inserts missing default subjects and settings without
+ * deleting or overwriting user edits (name, color, kind, sortOrder, archived, goal).
+ */
+export async function runSeed(client = prisma) {
+  let createdSubjects = 0;
+
+  for (const subject of DEFAULT_SUBJECTS) {
+    const existing = await client.subject.findFirst({
       where: { name: { equals: subject.name, mode: "insensitive" } },
     });
 
     if (existing) {
-      if (existing.archived) {
-        await prisma.subject.update({
-          where: { id: existing.id },
-          data: { archived: false },
-        });
-      }
       continue;
     }
 
-    await prisma.subject.create({ data: subject });
+    await client.subject.upsert({
+      where: { name: subject.name },
+      create: subject,
+      update: {},
+    });
+    createdSubjects += 1;
   }
 
-  await prisma.settings.upsert({
+  await client.settings.upsert({
     where: { id: 1 },
     create: { id: 1, dailyGoalMinutes: 300 },
     update: {},
   });
 
-  console.log("Seeded Study Log subjects and default 5h daily goal.");
+  return { createdSubjects };
 }
 
-main()
-  .catch((error) => {
-    console.error(error);
-    process.exitCode = 1;
-  })
-  .finally(async () => {
-    await prisma.$disconnect();
-  });
+const isDirectRun =
+  typeof process !== "undefined" &&
+  Array.isArray(process.argv) &&
+  process.argv[1]?.endsWith("seed.mjs");
+
+if (isDirectRun) {
+  runSeed()
+    .then(({ createdSubjects }) => {
+      console.log(`Seed complete (${createdSubjects} new default subject(s) added).`);
+    })
+    .catch((error) => {
+      console.error(error);
+      process.exitCode = 1;
+    })
+    .finally(async () => {
+      await prisma.$disconnect();
+    });
+}

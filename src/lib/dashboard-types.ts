@@ -1,7 +1,10 @@
+import type { SubjectKindValue } from "@/lib/constants";
+
 export type DashboardSubjectDto = {
   id: string;
   name: string;
   color: string;
+  kind: SubjectKindValue;
   archived: boolean;
   sortOrder: number;
 };
@@ -9,6 +12,7 @@ export type DashboardSubjectDto = {
 export type DashboardDayDto = {
   dayKey: string;
   ms: number;
+  leisureMs?: number;
 };
 
 export type DashboardSplitDto = {
@@ -33,6 +37,8 @@ export type DashboardData = {
   today: {
     dayKey: string;
     totalMs: number;
+    leisureMs: number;
+    neutralMs: number;
   };
   /** Consecutive days meeting the goal, ending yesterday. */
   streakBase: number;
